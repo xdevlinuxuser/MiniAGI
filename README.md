@@ -43,12 +43,22 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
 
 ## Install
 
+### Quick Install (One-line)
+
+You can install MiniAGI directly with `curl`:
+
+```bash
+curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
+```
+
+### Manual Install
+
 Requires Rust 1.75+ and a C toolchain (`cc`, `ar`). On very small Linux images that ship
 `llvm-ar` but not `ar`, this repository's `.cargo/config.toml` points `AR` at
 `scripts/ar.sh`, which prefers GNU `ar` and falls back to `llvm-ar`.
 
 ```bash
-git clone <this-repo> MiniAGI
+git clone https://github.com/xdevlinuxuser/MiniAGI.git MiniAGI
 cd MiniAGI
 cargo build --release
 install -m 755 target/release/miniagi ~/.local/bin/miniagi
