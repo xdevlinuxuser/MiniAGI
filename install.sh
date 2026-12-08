@@ -1,49 +1,50 @@
 #!/usr/bin/env bash
-# MiniAGI Installer
+# MiniAGI Installer (Precompiled Binary)
 # Usage: curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
-# Or:    wget -qO- https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 
 set -e
 
 REPO="xdevlinuxuser/MiniAGI"
 INSTALL_DIR="${MINIAGI_INSTALL_DIR:-$HOME/.local/bin}"
 
-echo "🤖 Installing MiniAGI..."
+echo "🤖 Installing MiniAGI (Precompiled Binary)..."
 
-# Check prerequisites
-if ! command -v cargo &> /dev/null; then
-    echo "❌ Error: Rust & Cargo are required but not installed."
-    echo "Install Rust from https://rustup.rs/ and try again."
+# Detect OS and architecture
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+
+if [ "$OS" != "Linux" ]; then
+    echo "❌ Error: This precompiled installer currently supports Linux x86_64."
+    echo "For other platforms, please build from source using cargo."
     exit 1
 fi
 
-if ! command -v git &> /dev/null; then
-    echo "❌ Error: git is required but not installed."
+if [ "$ARCH" != "x86_64" ]; then
+    echo "❌ Error: Unsupported architecture: $ARCH (expected x86_64)."
     exit 1
 fi
 
-# Clone or update temp repo
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+# Fetch latest release download URL
+echo "📥 Fetching latest release binary..."
+DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/miniagi"
 
-echo "📥 Cloning repository..."
-git clone --quiet "https://github.com/${REPO}.git" "$TMP_DIR/MiniAGI"
-cd "$TMP_DIR/MiniAGI"
+TMP_BIN="$(mktemp)"
+trap 'rm -f "$TMP_BIN"' EXIT
 
-# Handle aerynOS / llvm-ar quirk if needed
-if command -v llvm-ar &> /dev/null && ! command -v ar &> /dev/null; then
-    if [ -f "scripts/ar.sh" ]; then
-        chmod +x scripts/ar.sh
-    fi
+if command -v curl &> /dev/null; then
+    curl -sSfL "$DOWNLOAD_URL" -o "$TMP_BIN"
+elif command -v wget &> /dev/null; then
+    wget -qO "$TMP_BIN" "$DOWNLOAD_URL"
+else
+    echo "❌ Error: curl or wget is required."
+    exit 1
 fi
 
-echo "🔨 Building release binary (this may take a minute)..."
-cargo build --release --quiet
+chmod +x "$TMP_BIN"
 
 echo "📂 Installing binary to $INSTALL_DIR..."
 mkdir -p "$INSTALL_DIR"
-cp target/release/miniagi "$INSTALL_DIR/miniagi"
-chmod +x "$INSTALL_DIR/miniagi"
+mv "$TMP_BIN" "$INSTALL_DIR/miniagi"
 
 # Ensure install dir is in PATH warning/check
 if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
