@@ -4,7 +4,7 @@
 
 A minimal, self-improving personal AI agent with **full access to your computer**, written in Rust.
 
-MiniAGI is an OpenClaw/opencode-style operator: it reads and writes files, runs shell
+MiniAGI is an operator: it reads and writes files, runs shell
 commands, searches the web, delegates subtasks, remembers durable facts, writes its own
 skills, and works autonomously toward goals. It is intentionally small enough to read in
 one sitting.
