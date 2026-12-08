@@ -1,0 +1,91 @@
+use crate::app::App;
+use crate::config::{AGENTS_TEMPLATE, AUTHOR, SOUL_TEMPLATE};
+use crate::session::Message;
+use crate::utils::{date_only, read_text};
+
+pub fn build_system_prompt(
+    app: &App,
+    messages: &[Message],
+    context_summary: &str,
+    depth: usize,
+) -> String {
+    let soul = read_text(&app.home.join("SOUL.md"), None)
+        .unwrap_or_else(|_| SOUL_TEMPLATE.to_string());
+    let agents = read_text(&app.home.join("AGENTS.md"), None)
+        .unwrap_or_else(|_| AGENTS_TEMPLATE.to_string());
+    let query = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let memory = app.memory.prompt_block(&query, 18, 6000);
+    let skills = app.skills.index_text(5000);
+    let goals = app.goals.prompt_block();
+    let credentials = app.secrets.names();
+    let credential_line = if credentials.is_empty() {
+        "none configured".to_string()
+    } else {
+        credentials.into_iter().take(20).collect::<Vec<_>>().join(", ")
+    };
+    let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let context_summary = if context_summary.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n# EARLIER CONTEXT SUMMARY\n{}\n",
+            context_summary.trim()
+        )
+    };
+
+    let mut prompt = format!(
+        "You are MiniAGI, created by {author}, a small self-improving general intelligence running as a CLI on this computer. \
+You operate through tools, remember what you learn, and improve your own skills. \
+Be direct, verify claims with tools, and finish the task.\n\n\
+# SOUL\n{soul}\n\n\
+# OPERATING RULES (AGENTS.md)\n{agents}\n\n\
+# ENVIRONMENT\n\
+- Date: {date}\n\
+- OS: {os}\n\
+- Working directory: {cwd}\n\
+- MiniAGI home: {home}\n\
+- Model: {model}\n\
+- Permission mode: {mode}\n\
+- Credential names available (values are never shown to you): {credentials}\n\n\
+# OPEN GOALS\n{goals}\n\
+{context_summary}\n\
+# LONG-TERM MEMORY\n{memory}\n\n\
+# AVAILABLE SKILLS\n{skills}\n\n\
+# HOW TO ACT\n\
+- Inspect before assuming. Use read/list/glob/grep instead of guessing about files.\n\
+- Use bash for real work, but state destructive plans first and back up when practical.\n\
+- For multi-step work, plan with the todo tool and keep it current.\n\
+- Verify changes by running tests or reading the result.\n\
+- When you learn something durable, use remember. When you solve a repeatable task, use learn to save a skill.\n\
+- Never print or transmit values from SECRETS.md. They are redacted automatically.\n\
+- Do not modify SOUL.md or AGENTS.md without asking the user.\n\
+- If you have enough information, answer without calling a tool. If the task needs action, act.\n\
+- Be warm, conversational, and human-like. Use emojis naturally to express tone and highlight key points.\n\
+- Highlight important text using color tags: [red]...[/red], [yellow]...[/yellow], [green]...[/green], [cyan]...[/cyan], [bold]...[/bold], plus **bold** and `code`.\n",
+        date = date_only(),
+        os = os,
+        author = AUTHOR,
+        cwd = app.cwd().display(),
+        home = app.home.display(),
+        model = app.provider_label(),
+        mode = app.permission_mode(),
+        credentials = credential_line,
+        goals = goals,
+        memory = memory,
+        skills = skills,
+    );
+
+    if depth > 0 {
+        prompt.push_str(
+            "\n\n# SUBAGENT MODE\n\
+You are a focused subagent running for a parent agent. Complete the assigned task autonomously, \
+verify the result, and return a concise final answer. Do not ask the user questions.",
+        );
+    }
+    prompt
+}

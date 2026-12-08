@@ -1,0 +1,375 @@
+use anyhow::{bail, Context, Result};
+use serde::Serialize;
+use serde_json::Value;
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Mutex};
+
+use crate::app::App;
+use crate::learning;
+use crate::prompt::build_system_prompt;
+use crate::session::{Message, Session, Todo, ToolCall, Usage};
+use crate::tools::{ToolContext, ToolResult};
+use crate::utils::{json_preview, truncate};
+
+#[derive(Debug, Clone, Serialize)]
+pub enum Event {
+    Assistant(String),
+    ToolStart { name: String, args: String },
+    ToolEnd { name: String, ok: bool, output: String },
+    Usage(Usage),
+    Step(u32),
+    Warning(String),
+    Reflection(String),
+}
+
+pub struct Agent {
+    app: Arc<App>,
+    session: Session,
+    todos: Arc<Mutex<Vec<Todo>>>,
+    depth: usize,
+    max_steps: u32,
+    auto_reflect: bool,
+    event: Option<Box<dyn FnMut(Event)>>,
+}
+
+impl Agent {
+    pub fn new(
+        app: Arc<App>,
+        session: Session,
+        todos: Arc<Mutex<Vec<Todo>>>,
+        depth: usize,
+        auto_reflect: bool,
+    ) -> Self {
+        let max_steps = app.config.max_steps.max(1);
+        Self {
+            app,
+            session,
+            todos,
+            depth,
+            max_steps,
+            auto_reflect,
+            event: None,
+        }
+    }
+
+    pub fn set_max_steps(&mut self, max_steps: u32) {
+        self.max_steps = max_steps.max(1);
+    }
+
+    pub fn set_event_handler(&mut self, handler: Box<dyn FnMut(Event)>) {
+        self.event = Some(handler);
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    pub fn messages(&self) -> &[Message] {
+        &self.session.messages
+    }
+
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
+    /// Re-run the most recent user turn in place, dropping its previous answer
+    /// and tool traffic from the session log first.
+    pub fn retry_last(&mut self) -> Result<Option<String>> {
+        let Some(index) = self
+            .session
+            .messages
+            .iter()
+            .rposition(|message| message.role == "user")
+        else {
+            return Ok(None);
+        };
+        let input = self.session.messages[index].content.clone();
+        self.session.messages.truncate(index);
+        self.session
+            .rewrite_messages()
+            .context("failed to rewrite session after retry")?;
+        self.run(&input).map(Some)
+    }
+
+    /// Remove the most recent user turn and everything after it.
+    pub fn undo_last_turn(&mut self) -> Result<Option<String>> {
+        let Some(index) = self
+            .session
+            .messages
+            .iter()
+            .rposition(|message| message.role == "user")
+        else {
+            return Ok(None);
+        };
+        let removed = self.session.messages.split_off(index);
+        self.session
+            .rewrite_messages()
+            .context("failed to rewrite session after undo")?;
+        self.session
+            .save_meta()
+            .context("failed to save session after undo")?;
+        Ok(removed.first().map(|message| message.content.clone()))
+    }
+
+    /// Force a context trim to roughly half the configured window.
+    pub fn compact_now(&mut self) -> (usize, usize) {
+        let before = self.session.messages.len();
+        let target = (self.app.config.max_context_messages.max(4) / 2).max(2);
+        self.compact_to(target);
+        (before, self.session.messages.len())
+    }
+
+    pub fn run(&mut self, input: &str) -> Result<String> {
+        if input.trim().is_empty() {
+            bail!("input is empty");
+        }
+        self.session
+            .push(Message::user(input))
+            .context("failed to save user message")?;
+        let schemas = self.app.tools.schemas();
+        let mut final_text = String::new();
+        let mut finished = false;
+        let mut had_tool_calls = false;
+
+        for step in 1..=self.max_steps {
+            self.emit(Event::Step(step));
+            self.compact();
+            let system = build_system_prompt(
+                &self.app,
+                &self.session.messages,
+                &self.session.meta.context_summary,
+                self.depth,
+            );
+            let response = self
+                .app
+                .provider
+                .complete(
+                    &system,
+                    &self.session.messages,
+                    &schemas,
+                    Some(self.app.config.max_tokens.max(256)),
+                )
+                .with_context(|| format!("model call failed at step {step}"))?;
+
+            let mut usage = self.session.meta.usage.clone();
+            usage.add(&response.usage);
+            self.session.meta.usage = usage.clone();
+            self.emit(Event::Usage(usage));
+
+            let calls = response.tool_calls.clone();
+            let text = self.app.secrets.redact(&response.text);
+            self.session
+                .push(Message::assistant(&text, calls.clone()))
+                .context("failed to save assistant message")?;
+            if !text.trim().is_empty() {
+                self.emit(Event::Assistant(text.clone()));
+            }
+
+            if calls.is_empty() {
+                final_text = text;
+                finished = true;
+                break;
+            }
+
+            had_tool_calls = true;
+            for call in &calls {
+                let preview = self
+                    .app
+                    .secrets
+                    .redact(&json_preview(&call.arguments, 400));
+                self.emit(Event::ToolStart {
+                    name: call.name.clone(),
+                    args: preview,
+                });
+                let result = self.execute_tool(call);
+                let output = self
+                    .app
+                    .secrets
+                    .redact(&result.output);
+                let output = truncate(&output, self.app.config.max_tool_output);
+                self.emit(Event::ToolEnd {
+                    name: call.name.clone(),
+                    ok: result.ok,
+                    output: truncate(&output, 800),
+                });
+                self.session
+                    .push(Message::tool(call, &output))
+                    .context("failed to save tool result")?;
+            }
+            self.sync_todos();
+            if let Err(error) = self.session.save_meta() {
+                self.emit(Event::Warning(format!("could not save session: {error}")));
+            }
+        }
+
+        if !finished {
+            self.emit(Event::Warning(format!(
+                "Stopped after {} steps without a final answer.",
+                self.max_steps
+            )));
+            final_text = self
+                .session
+                .messages
+                .last()
+                .map(|message| message.content.clone())
+                .unwrap_or_default();
+        }
+
+        self.sync_todos();
+        if let Err(error) = self.session.save_meta() {
+            self.emit(Event::Warning(format!("could not save session: {error}")));
+        }
+
+        if self.depth == 0
+            && self.auto_reflect
+            && self.app.config.auto_reflect
+            && had_tool_calls
+        {
+            match learning::reflect(&self.app, &self.session.messages) {
+                Ok(Some(report)) => self.emit(Event::Reflection(report.summary())),
+                Ok(None) => {}
+                Err(error) => {
+                    self.emit(Event::Warning(format!("reflection skipped: {error:#}")));
+                }
+            }
+        }
+
+        Ok(self.app.secrets.redact(&final_text))
+    }
+
+    fn execute_tool(&self, call: &ToolCall) -> ToolResult {
+        let Some(tool) = self.app.tools.get(&call.name) else {
+            return ToolResult::fail(format!("Error: unknown tool '{}'.", call.name));
+        };
+        let (allowed, reason) = self
+            .app
+            .permissions
+            .check(&call.name, &call.arguments, tool.mutating());
+        if !allowed {
+            return ToolResult::fail(format!("Permission denied: {reason}"));
+        }
+        let context = ToolContext {
+            app: self.app.clone(),
+            todos: self.todos.clone(),
+            depth: self.depth,
+        };
+        let arguments = call.arguments.clone();
+        match std::panic::catch_unwind(AssertUnwindSafe(|| tool.run(&arguments, &context))) {
+            Ok(result) => result,
+            Err(_) => ToolResult::fail("Error: tool panicked while executing."),
+        }
+    }
+
+    fn compact(&mut self) {
+        self.compact_to(self.app.config.max_context_messages);
+    }
+
+    fn compact_to(&mut self, max: usize) {
+        if max == 0 || self.session.messages.len() <= max {
+            return;
+        }
+        let total = self.session.messages.len();
+        let last_user = self
+            .session
+            .messages
+            .iter()
+            .rposition(|message| message.role == "user");
+        // Cut at a user-message boundary so the request never starts with an
+        // orphaned tool result or assistant turn.
+        let mut cut = total.saturating_sub(max);
+        while cut < total && self.session.messages[cut].role != "user" {
+            cut += 1;
+        }
+        if cut >= total {
+            cut = last_user.unwrap_or_else(|| total.saturating_sub(max));
+        }
+        // Never trim the turn currently being answered.
+        if let Some(last_user) = last_user {
+            cut = cut.min(last_user);
+        }
+        if cut == 0 {
+            return;
+        }
+        let dropped: Vec<Message> = self.session.messages.drain(0..cut).collect();
+        self.session.meta.context_summary =
+            extend_summary(&self.session.meta.context_summary, &dropped);
+        let _ = self.session.save_meta();
+    }
+
+    fn sync_todos(&mut self) {
+        let todos = self.todos.lock().unwrap().clone();
+        self.session.set_todos(todos);
+    }
+
+    fn emit(&mut self, event: Event) {
+        if let Some(handler) = &mut self.event {
+            handler(event);
+        }
+    }
+}
+
+pub fn value_as_object(value: &Value) -> Value {
+    if value.is_object() {
+        value.clone()
+    } else {
+        serde_json::json!({})
+    }
+}
+
+/// Keep a compact, deterministic record of messages dropped from the live
+/// context window. It is injected into the system prompt on later turns, so a
+/// long session retains the gist of older work without another model call.
+fn extend_summary(existing: &str, dropped: &[Message]) -> String {
+    let mut lines = Vec::new();
+    for message in dropped {
+        match message.role.as_str() {
+            "user" if !message.content.trim().is_empty() => {
+                lines.push(format!("- user: {}", one_line(&message.content, 400)));
+            }
+            "assistant" if !message.content.trim().is_empty() => {
+                lines.push(format!("- assistant: {}", one_line(&message.content, 320)));
+            }
+            "tool" => {
+                if let Some(name) = &message.name {
+                    lines.push(format!(
+                        "- tool {name}: {} chars of output",
+                        message.content.chars().count()
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    if lines.is_empty() {
+        return existing.to_string();
+    }
+    let mut combined = String::new();
+    if !existing.trim().is_empty() {
+        combined.push_str(existing.trim());
+        combined.push('\n');
+    }
+    combined.push_str(&lines.join("\n"));
+
+    let max_chars = 6000;
+    if combined.chars().count() > max_chars {
+        let skip = combined.chars().count() - max_chars;
+        combined = combined.chars().skip(skip).collect();
+        if let Some(newline) = combined.find('\n') {
+            combined = combined[newline + 1..].to_string();
+        }
+    }
+    combined
+}
+
+fn one_line(text: &str, limit: usize) -> String {
+    let squashed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if squashed.chars().count() <= limit {
+        squashed
+    } else {
+        squashed.chars().take(limit).collect::<String>() + "…"
+    }
+}

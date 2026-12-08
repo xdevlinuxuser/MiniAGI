@@ -1,0 +1,77 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::config::Config;
+use crate::goals::GoalsStore;
+use crate::llm::Provider;
+use crate::memory::MemoryStore;
+use crate::permissions::PermissionManager;
+use crate::secrets::Secrets;
+use crate::session::SessionStore;
+use crate::skills::SkillStore;
+use crate::tools::ToolRegistry;
+
+pub struct App {
+    pub home: PathBuf,
+    pub cwd: Mutex<PathBuf>,
+    pub config: Config,
+    pub secrets: Secrets,
+    pub memory: Arc<MemoryStore>,
+    pub skills: Arc<SkillStore>,
+    pub goals: Arc<GoalsStore>,
+    pub permissions: Arc<PermissionManager>,
+    pub provider: Arc<dyn Provider>,
+    pub tools: ToolRegistry,
+    pub sessions: SessionStore,
+}
+
+impl App {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        home: PathBuf,
+        cwd: PathBuf,
+        config: Config,
+        secrets: Secrets,
+        memory: Arc<MemoryStore>,
+        skills: Arc<SkillStore>,
+        goals: Arc<GoalsStore>,
+        permissions: Arc<PermissionManager>,
+        provider: Arc<dyn Provider>,
+        tools: ToolRegistry,
+        sessions: SessionStore,
+    ) -> Self {
+        Self {
+            home,
+            cwd: Mutex::new(cwd),
+            config,
+            secrets,
+            memory,
+            skills,
+            goals,
+            permissions,
+            provider,
+            tools,
+            sessions,
+        }
+    }
+
+    pub fn cwd(&self) -> PathBuf {
+        self.cwd.lock().unwrap().clone()
+    }
+
+    pub fn set_cwd(&self, path: &Path) {
+        *self.cwd.lock().unwrap() = path.to_path_buf();
+    }
+
+    pub fn provider_label(&self) -> String {
+        self.provider.label()
+    }
+
+    pub fn model(&self) -> String {
+        self.provider.model().to_string()
+    }
+
+    pub fn permission_mode(&self) -> String {
+        self.permissions.mode.clone()
+    }
+}

@@ -1,0 +1,4 @@
+[env]
+# Some minimal Linux images ship llvm-ar but not GNU ar. cc-rs/ring need AR.
+# The wrapper prefers GNU ar and falls back to llvm-ar.
+AR = { value = "scripts/ar.sh", relative = true }

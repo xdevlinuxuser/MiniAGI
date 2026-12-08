@@ -1,0 +1,287 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::utils::{atomic_write, expand_tilde};
+
+pub const AUTHOR: &str = "XDev (formerly known as Nivein Amarakoon)";
+
+pub const SOUL_TEMPLATE: &str = include_str!("../templates/SOUL.md");
+pub const AGENTS_TEMPLATE: &str = include_str!("../templates/AGENTS.md");
+pub const SECRETS_TEMPLATE: &str = include_str!("../templates/SECRETS.md");
+pub const MEMORY_TEMPLATE: &str = include_str!("../templates/MEMORY.md");
+pub const GOALS_TEMPLATE: &str = include_str!("../templates/GOALS.md");
+
+pub const SKILLS_README: &str = r#"# SKILLS
+
+Each skill is a directory containing a `SKILL.md` file:
+
+```markdown
+---
+name: deploy-static-site
+description: Build and deploy the site to the staging bucket. Use when asked to ship the website.
+---
+
+# Steps
+1. ...
+```
+
+MiniAGI loads only the name and description into its prompt. Use the `skill`
+tool to read the full procedure. Create skills with the `learn` tool.
+"#;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub provider: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+    pub temperature: f64,
+    pub max_tokens: u32,
+    pub max_steps: u32,
+    pub max_context_messages: usize,
+    pub permission_mode: String,
+    pub auto_reflect: bool,
+    pub shell_timeout: u64,
+    pub max_tool_output: usize,
+    pub http_timeout: u64,
+    pub websearch_provider: String,
+    pub autonomy_steps: u32,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            provider: "auto".to_string(),
+            model: None,
+            base_url: None,
+            temperature: 0.7,
+            max_tokens: 4096,
+            max_steps: 40,
+            max_context_messages: 60,
+            permission_mode: "full".to_string(),
+            auto_reflect: true,
+            shell_timeout: 120,
+            max_tool_output: 30_000,
+            http_timeout: 120,
+            websearch_provider: "auto".to_string(),
+            autonomy_steps: 20,
+            extra: HashMap::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn load(home: &Path) -> Self {
+        let path = home.join("config.json");
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(config) = serde_json::from_str::<Config>(&text) {
+                return config;
+            }
+        }
+        Config::default()
+    }
+
+    pub fn save(&self, home: &Path) -> io::Result<()> {
+        let path = home.join("config.json");
+        let text = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string());
+        atomic_write(&path, &(text + "\n"))
+    }
+
+    pub fn apply_env(&mut self) {
+        if let Ok(value) = std::env::var("MINIAGI_PROVIDER") {
+            if !value.trim().is_empty() {
+                self.provider = value;
+            }
+        }
+        if let Ok(value) = std::env::var("MINIAGI_MODEL") {
+            if !value.trim().is_empty() {
+                self.model = Some(value);
+            }
+        }
+        if let Ok(value) = std::env::var("MINIAGI_BASE_URL") {
+            if !value.trim().is_empty() {
+                self.base_url = Some(value);
+            }
+        }
+    }
+
+    pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let value = value.trim();
+        match key {
+            "provider" => self.provider = value.to_string(),
+            "model" => {
+                self.model = if value.is_empty() || value == "none" || value == "null" {
+                    None
+                } else {
+                    Some(value.to_string())
+                }
+            }
+            "base_url" => {
+                self.base_url = if value.is_empty() || value == "none" || value == "null" {
+                    None
+                } else {
+                    Some(value.to_string())
+                }
+            }
+            "temperature" => {
+                self.temperature = value.parse().map_err(|_| "temperature must be a number".to_string())?
+            }
+            "max_tokens" => {
+                self.max_tokens = value.parse().map_err(|_| "max_tokens must be an integer".to_string())?
+            }
+            "max_steps" => {
+                self.max_steps = value.parse().map_err(|_| "max_steps must be an integer".to_string())?
+            }
+            "max_context_messages" => {
+                self.max_context_messages = value
+                    .parse()
+                    .map_err(|_| "max_context_messages must be an integer".to_string())?
+            }
+            "permission_mode" => {
+                if !matches!(value, "full" | "ask" | "readonly") {
+                    return Err("permission_mode must be full, ask, or readonly".to_string());
+                }
+                self.permission_mode = value.to_string();
+            }
+            "auto_reflect" => self.auto_reflect = crate::utils::parse_bool(value, self.auto_reflect),
+            "shell_timeout" => {
+                self.shell_timeout = value.parse().map_err(|_| "shell_timeout must be an integer".to_string())?
+            }
+            "max_tool_output" => {
+                self.max_tool_output = value
+                    .parse()
+                    .map_err(|_| "max_tool_output must be an integer".to_string())?
+            }
+            "http_timeout" => {
+                self.http_timeout = value.parse().map_err(|_| "http_timeout must be an integer".to_string())?
+            }
+            "websearch_provider" => self.websearch_provider = value.to_string(),
+            "autonomy_steps" => {
+                self.autonomy_steps = value.parse().map_err(|_| "autonomy_steps must be an integer".to_string())?
+            }
+            _ => return Err(format!("unknown config key '{key}'")),
+        }
+        Ok(())
+    }
+
+    pub fn known_keys() -> &'static [&'static str] {
+        &[
+            "provider",
+            "model",
+            "base_url",
+            "temperature",
+            "max_tokens",
+            "max_steps",
+            "max_context_messages",
+            "permission_mode",
+            "auto_reflect",
+            "shell_timeout",
+            "max_tool_output",
+            "http_timeout",
+            "websearch_provider",
+            "autonomy_steps",
+        ]
+    }
+
+    pub fn validate_mode(&self) -> String {
+        match self.permission_mode.as_str() {
+            "full" | "ask" | "readonly" => self.permission_mode.clone(),
+            _ => "full".to_string(),
+        }
+    }
+}
+
+pub fn resolve_home(explicit: Option<&Path>) -> PathBuf {
+    if let Some(path) = explicit {
+        return expand_tilde(&path.display().to_string());
+    }
+    if let Some(value) = std::env::var_os("MINIAGI_HOME") {
+        return expand_tilde(&value.to_string_lossy());
+    }
+    crate::utils::home_dir().join(".miniagi")
+}
+
+/// Create the home layout. Secrets, memory, and goals are never overwritten.
+pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
+    let mut changed = Vec::new();
+    for sub in ["sessions", "history", "logs", "SKILLS"] {
+        let path = home.join(sub);
+        if !path.exists() {
+            fs::create_dir_all(&path)?;
+            changed.push(path);
+        }
+    }
+
+    let template_files = [
+        ("SOUL.md", SOUL_TEMPLATE, true),
+        ("AGENTS.md", AGENTS_TEMPLATE, true),
+        ("SECRETS.md", SECRETS_TEMPLATE, false),
+        ("MEMORY.md", MEMORY_TEMPLATE, false),
+        ("GOALS.md", GOALS_TEMPLATE, false),
+    ];
+    for (name, content, overwrite_on_force) in template_files {
+        let path = home.join(name);
+        let should_write = !path.exists() || (force && overwrite_on_force);
+        if should_write {
+            atomic_write(&path, content)?;
+            changed.push(path);
+        }
+        if name == "SECRETS.md" {
+            set_private_permissions(&home.join(name));
+        }
+    }
+
+    let config_path = home.join("config.json");
+    if !config_path.exists() || force {
+        let text = serde_json::to_string_pretty(&Config::default()).unwrap_or_else(|_| "{}".to_string());
+        atomic_write(&config_path, &(text + "\n"))?;
+        changed.push(config_path);
+    }
+
+    let skills_readme = home.join("SKILLS").join("README.md");
+    if !skills_readme.exists() || force {
+        atomic_write(&skills_readme, SKILLS_README)?;
+        changed.push(skills_readme);
+    }
+
+    set_private_permissions(&home.join("SECRETS.md"));
+    Ok(changed)
+}
+
+fn set_private_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.exists() {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+pub fn home_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for name in [
+        "SOUL.md",
+        "AGENTS.md",
+        "SECRETS.md",
+        "MEMORY.md",
+        "GOALS.md",
+        "config.json",
+        "memory.jsonl",
+        "SKILLS",
+        "sessions",
+        "history",
+        "logs",
+    ] {
+        paths.push(home.join(name));
+    }
+    paths
+}
