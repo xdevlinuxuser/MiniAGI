@@ -48,12 +48,24 @@ pub fn reset_idle() {
     IDLE_PRESSES.store(0, Ordering::SeqCst);
 }
 
+fn notify(message: &str) {
+    use std::io::{IsTerminal, Write};
+    let mut stderr = std::io::stderr();
+    let line = if stderr.is_terminal() {
+        format!("\x1b[2m  {message}\x1b[0m\n")
+    } else {
+        format!("  {message}\n")
+    };
+    let _ = stderr.write_all(line.as_bytes());
+    let _ = stderr.flush();
+}
+
 /// Record a Ctrl+C press that was consumed by the line editor. While a
 /// response is running this cancels it; while idle the second press exits.
 pub fn note_idle_press() {
     if BUSY.load(Ordering::SeqCst) {
         CANCELLED.store(true, Ordering::SeqCst);
-        eprintln!("\n^C  cancelling request...");
+        notify("cancelling request...");
         return;
     }
     let presses = IDLE_PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
@@ -61,7 +73,7 @@ pub fn note_idle_press() {
         println!();
         std::process::exit(130);
     }
-    eprintln!("\n^C  press Ctrl+C again to exit (or type /quit)");
+    notify("Press Ctrl+C again to exit, or type /quit.");
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(2));
         if IDLE_PRESSES.load(Ordering::SeqCst) == 1 {
