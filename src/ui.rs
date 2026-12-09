@@ -396,7 +396,9 @@ impl UI {
                 println!("{} {}", self.yellow("!"), text);
             }
             Event::Reflection(text) => {
-                println!("{} {}", self.cyan("[learn]"), text);
+                if self.verbose {
+                    println!("{} {}", self.cyan("[learn]"), text);
+                }
             }
         }
     }
