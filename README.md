@@ -241,6 +241,21 @@ return to the prompt. Press it twice while idle to exit the chat. Use the **up a
 down arrow keys** at the prompt to walk through earlier inputs; history is saved in
 `<home>/input_history.txt`.
 
+### Default skills
+
+New homes include starter skills. Existing homes get any that are missing, and
+your edits are never overwritten.
+
+| Skill | Use it for |
+| --- | --- |
+| `setup-miniagi` | Set itself up: provider, credentials, config, first run |
+| `install-software` | Install packages with `moss`, `apt`, `dnf`, `pacman`, `zypper`, or `brew` |
+| `system-diagnostics` | Check disk, memory, CPU, logs, services, and network health |
+| `desktop-control` | Take screenshots and control the mouse and keyboard safely |
+| `git-release` | Commit, tag, publish, and verify a GitHub release |
+| `web-research` | Search current information, cross-check sources, and cite URLs |
+| `build-and-test-rust` | Build, test, lint, and ship a Rust project |
+
 ## Tools
 
 | Tool | What it does |

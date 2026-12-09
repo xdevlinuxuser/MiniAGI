@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 use miniagi::agent::Agent;
 use miniagi::app::App;
-use miniagi::config::{ensure_home, Config};
+use miniagi::config::{ensure_home, Config, DEFAULT_SKILLS};
 use miniagi::goals::GoalsStore;
 use miniagi::llm::{MockItem, MockProvider, Provider};
 use miniagi::memory::MemoryStore;
@@ -240,6 +240,12 @@ fn init_creates_home_without_overwriting_secrets() {
     for name in ["SOUL.md", "AGENTS.md", "SECRETS.md", "MEMORY.md", "GOALS.md"] {
         assert!(home.join(name).exists(), "{name} should exist");
     }
+    for (slug, _) in DEFAULT_SKILLS {
+        assert!(
+            home.join("SKILLS").join(slug).join("SKILL.md").exists(),
+            "default skill {slug} should exist"
+        );
+    }
 
     fs::write(home.join("SECRETS.md"), "OPENAI_API_KEY=keep-me\n").unwrap();
     ensure_home(&home, true).unwrap();
@@ -258,6 +264,23 @@ fn init_creates_home_without_overwriting_secrets() {
             & 0o777;
         assert_eq!(mode, 0o600);
     }
+}
+
+#[test]
+fn default_skills_are_seeded_without_overwriting_edits() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path().join("home");
+    ensure_home(&home, false).unwrap();
+
+    let path = home.join("SKILLS").join("setup-miniagi").join("SKILL.md");
+    assert!(path.exists());
+    fs::write(&path, "my custom setup notes\n").unwrap();
+
+    ensure_home(&home, false).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "my custom setup notes\n"
+    );
 }
 
 #[test]

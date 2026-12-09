@@ -15,6 +15,39 @@ pub const SECRETS_TEMPLATE: &str = include_str!("../templates/SECRETS.md");
 pub const MEMORY_TEMPLATE: &str = include_str!("../templates/MEMORY.md");
 pub const GOALS_TEMPLATE: &str = include_str!("../templates/GOALS.md");
 
+/// Starter skills written into a new home. Existing files are never
+/// overwritten, so user edits and learned versions always win.
+pub const DEFAULT_SKILLS: &[(&str, &str)] = &[
+    (
+        "setup-miniagi",
+        include_str!("../templates/skills/setup-miniagi/SKILL.md"),
+    ),
+    (
+        "install-software",
+        include_str!("../templates/skills/install-software/SKILL.md"),
+    ),
+    (
+        "system-diagnostics",
+        include_str!("../templates/skills/system-diagnostics/SKILL.md"),
+    ),
+    (
+        "desktop-control",
+        include_str!("../templates/skills/desktop-control/SKILL.md"),
+    ),
+    (
+        "git-release",
+        include_str!("../templates/skills/git-release/SKILL.md"),
+    ),
+    (
+        "web-research",
+        include_str!("../templates/skills/web-research/SKILL.md"),
+    ),
+    (
+        "build-and-test-rust",
+        include_str!("../templates/skills/build-and-test-rust/SKILL.md"),
+    ),
+];
+
 pub const SKILLS_README: &str = r#"# SKILLS
 
 Each skill is a directory containing a `SKILL.md` file:
@@ -248,6 +281,19 @@ pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
     if !skills_readme.exists() || force {
         atomic_write(&skills_readme, SKILLS_README)?;
         changed.push(skills_readme);
+    }
+
+    for (slug, content) in DEFAULT_SKILLS {
+        let directory = home.join("SKILLS").join(slug);
+        if !directory.exists() {
+            fs::create_dir_all(&directory)?;
+            changed.push(directory.clone());
+        }
+        let path = directory.join("SKILL.md");
+        if !path.exists() {
+            atomic_write(&path, content)?;
+            changed.push(path);
+        }
     }
 
     set_private_permissions(&home.join("SECRETS.md"));
