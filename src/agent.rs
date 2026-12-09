@@ -2,10 +2,14 @@ use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::panic::AssertUnwindSafe;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::app::App;
+use crate::interrupt;
 use crate::learning;
+use crate::llm::LlmResponse;
 use crate::prompt::build_system_prompt;
 use crate::session::{Message, Session, Todo, ToolCall, Usage};
 use crate::tools::{ToolContext, ToolResult};
@@ -130,12 +134,14 @@ impl Agent {
         self.session
             .push(Message::user(input))
             .context("failed to save user message")?;
+        self.check_cancel()?;
         let schemas = self.app.tools.schemas();
         let mut final_text = String::new();
         let mut finished = false;
         let mut had_tool_calls = false;
 
         for step in 1..=self.max_steps {
+            self.check_cancel()?;
             self.emit(Event::Step(step));
             self.compact();
             let system = build_system_prompt(
@@ -144,16 +150,20 @@ impl Agent {
                 &self.session.meta.context_summary,
                 self.depth,
             );
-            let response = self
-                .app
-                .provider
-                .complete(
-                    &system,
-                    &self.session.messages,
-                    &schemas,
-                    Some(self.app.config.max_tokens.max(256)),
-                )
-                .with_context(|| format!("model call failed at step {step}"))?;
+            let response = match complete_cancellable(
+                &self.app,
+                &system,
+                &self.session.messages,
+                &schemas,
+                Some(self.app.config.max_tokens.max(256)),
+            ) {
+                Ok(response) => response,
+                Err(error) => {
+                    self.check_cancel()?;
+                    return Err(error.context(format!("model call failed at step {step}")));
+                }
+            };
+            self.check_cancel()?;
 
             let mut usage = self.session.meta.usage.clone();
             usage.add(&response.usage);
@@ -177,6 +187,20 @@ impl Agent {
 
             had_tool_calls = true;
             for call in &calls {
+                if interrupt::cancelled() {
+                    // Answer any remaining tool calls locally so the session
+                    // never ends with an assistant turn missing tool results.
+                    let output = "Error: cancelled by user.".to_string();
+                    self.emit(Event::ToolEnd {
+                        name: call.name.clone(),
+                        ok: false,
+                        output: output.clone(),
+                    });
+                    self.session
+                        .push(Message::tool(call, &output))
+                        .context("failed to save cancelled tool result")?;
+                    continue;
+                }
                 let preview = self
                     .app
                     .secrets
@@ -197,10 +221,11 @@ impl Agent {
                     output: truncate(&output, 800),
                 });
                 self.session
-                    .push(Message::tool(call, &output))
+                    .push(Message::tool_with_images(call, &output, result.images.clone()))
                     .context("failed to save tool result")?;
             }
             self.sync_todos();
+            self.check_cancel()?;
             if let Err(error) = self.session.save_meta() {
                 self.emit(Event::Warning(format!("could not save session: {error}")));
             }
@@ -228,6 +253,7 @@ impl Agent {
             && self.auto_reflect
             && self.app.config.auto_reflect
             && had_tool_calls
+            && !interrupt::cancelled()
         {
             match learning::reflect(&self.app, &self.session.messages) {
                 Ok(Some(report)) => self.emit(Event::Reflection(report.summary())),
@@ -239,6 +265,29 @@ impl Agent {
         }
 
         Ok(self.app.secrets.redact(&final_text))
+    }
+
+    /// Stop the current run cleanly. If cancellation happened before the
+    /// model replied, close the open user turn so the next request still has
+    /// alternating roles for providers that require it.
+    fn check_cancel(&mut self) -> Result<()> {
+        if !interrupt::cancelled() {
+            return Ok(());
+        }
+        if self
+            .session
+            .messages
+            .last()
+            .map(|message| message.role.as_str())
+            == Some("user")
+        {
+            let _ = self.session.push(Message::assistant(
+                "Response cancelled by user.",
+                Vec::new(),
+            ));
+            let _ = self.session.save_meta();
+        }
+        bail!("request cancelled by user")
     }
 
     fn execute_tool(&self, call: &ToolCall) -> ToolResult {
@@ -308,6 +357,42 @@ impl Agent {
     fn emit(&mut self, event: Event) {
         if let Some(handler) = &mut self.event {
             handler(event);
+        }
+    }
+}
+
+/// Run a model request on a worker thread so Ctrl+C can abandon it quickly.
+/// Without interrupt handling installed (non-interactive runs) the request is
+/// made inline.
+fn complete_cancellable(
+    app: &App,
+    system: &str,
+    messages: &[Message],
+    schemas: &[Value],
+    max_tokens: Option<u32>,
+) -> Result<LlmResponse> {
+    interrupt::check()?;
+    if !interrupt::active() {
+        return app.provider.complete(system, messages, schemas, max_tokens);
+    }
+
+    let provider = app.provider.clone();
+    let system = system.to_string();
+    let messages = messages.to_vec();
+    let schemas = schemas.to_vec();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = provider.complete(&system, &messages, &schemas, max_tokens);
+        let _ = sender.send(result);
+    });
+
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(result) => return result,
+            Err(RecvTimeoutError::Timeout) => interrupt::check()?,
+            Err(RecvTimeoutError::Disconnected) => {
+                bail!("model request worker stopped unexpectedly")
+            }
         }
     }
 }

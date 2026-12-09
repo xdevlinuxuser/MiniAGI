@@ -10,7 +10,7 @@ use crate::auth;
 use crate::config::Config;
 use crate::providers::{self, Transport};
 use crate::secrets::Secrets;
-use crate::session::{Message, ToolCall, Usage};
+use crate::session::{ImageAttachment, Message, ToolCall, Usage};
 use crate::utils::truncate;
 
 pub const DEFAULT_MODELS_OPENAI: &str = "gpt-4.1-mini";
@@ -27,6 +27,53 @@ const RETRY_ATTEMPTS: u32 = 5;
 fn retry_wait_secs(attempt: u32) -> u64 {
     // 2s, 4s, 8s, 16s
     (1u64 << attempt.clamp(1, 5)).min(30)
+}
+
+fn openai_image_parts(images: &[ImageAttachment]) -> Vec<Value> {
+    images
+        .iter()
+        .map(|image| {
+            json!({
+                "type": "image_url",
+                "image_url": {"url": image.data_url()},
+            })
+        })
+        .collect()
+}
+
+fn openai_user_content(message: &Message) -> Value {
+    if message.images.is_empty() {
+        return json!(message.content);
+    }
+    let mut parts = Vec::new();
+    if !message.content.trim().is_empty() {
+        parts.push(json!({"type": "text", "text": message.content}));
+    }
+    parts.extend(openai_image_parts(&message.images));
+    Value::Array(parts)
+}
+
+fn anthropic_image_block(image: &ImageAttachment) -> Value {
+    json!({
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": image.mime,
+            "data": image.data,
+        }
+    })
+}
+
+fn anthropic_tool_content(message: &Message) -> Value {
+    if message.images.is_empty() {
+        return json!(message.content);
+    }
+    let mut blocks = Vec::new();
+    if !message.content.trim().is_empty() {
+        blocks.push(json!({"type": "text", "text": message.content}));
+    }
+    blocks.extend(message.images.iter().map(anthropic_image_block));
+    Value::Array(blocks)
 }
 
 #[derive(Debug, Clone)]
@@ -186,14 +233,36 @@ impl OpenAiCompatibleProvider {
     }
 
     fn convert_messages(messages: &[Message]) -> Vec<Value> {
-        messages
-            .iter()
-            .map(|message| match message.role.as_str() {
-                "tool" => json!({
-                    "role": "tool",
-                    "tool_call_id": message.tool_call_id.clone().unwrap_or_default(),
-                    "content": message.content,
-                }),
+        let mut converted = Vec::new();
+        let mut index = 0usize;
+        while index < messages.len() {
+            let message = &messages[index];
+            if message.role == "tool" {
+                // Chat-completions tool messages are text-only, so send the
+                // whole tool block first and attach any images in one user
+                // message afterwards.
+                let mut images = Vec::new();
+                while index < messages.len() && messages[index].role == "tool" {
+                    let tool_message = &messages[index];
+                    converted.push(json!({
+                        "role": "tool",
+                        "tool_call_id": tool_message.tool_call_id.clone().unwrap_or_default(),
+                        "content": tool_message.content,
+                    }));
+                    images.extend(tool_message.images.iter().cloned());
+                    index += 1;
+                }
+                if !images.is_empty() {
+                    let mut parts = vec![json!({
+                        "type": "text",
+                        "text": "Image output from the tool results above. Inspect it and continue."
+                    })];
+                    parts.extend(openai_image_parts(&images));
+                    converted.push(json!({"role": "user", "content": parts}));
+                }
+                continue;
+            }
+            match message.role.as_str() {
                 "assistant" => {
                     let content = if message.content.is_empty() {
                         Value::Null
@@ -225,11 +294,17 @@ impl OpenAiCompatibleProvider {
                             .collect();
                         object["tool_calls"] = Value::Array(calls);
                     }
-                    object
+                    converted.push(object);
                 }
-                _ => json!({"role": "user", "content": message.content}),
-            })
-            .collect()
+                "system" => converted.push(json!({"role": "system", "content": message.content})),
+                _ => converted.push(json!({
+                    "role": "user",
+                    "content": openai_user_content(message),
+                })),
+            }
+            index += 1;
+        }
+        converted
     }
 }
 
@@ -422,7 +497,7 @@ impl AnthropicProvider {
                     blocks.push(json!({
                         "type": "tool_result",
                         "tool_use_id": tool_message.tool_call_id.clone().unwrap_or_default(),
-                        "content": tool_message.content,
+                        "content": anthropic_tool_content(tool_message),
                     }));
                     index += 1;
                 }
@@ -455,17 +530,24 @@ impl AnthropicProvider {
                 }
                 converted.push(json!({"role": "assistant", "content": blocks}));
             } else {
-                let block = json!({"type": "text", "text": message.content});
+                let mut blocks = Vec::new();
+                if !message.content.trim().is_empty() {
+                    blocks.push(json!({"type": "text", "text": message.content}));
+                }
+                blocks.extend(message.images.iter().map(anthropic_image_block));
+                if blocks.is_empty() {
+                    blocks.push(json!({"type": "text", "text": ""}));
+                }
                 if let Some(last) = converted.last_mut() {
                     if last.get("role").and_then(|role| role.as_str()) == Some("user") {
                         if let Some(array) = last.get_mut("content").and_then(|value| value.as_array_mut()) {
-                            array.push(block);
+                            array.extend(blocks);
                             index += 1;
                             continue;
                         }
                     }
                 }
-                converted.push(json!({"role": "user", "content": [block]}));
+                converted.push(json!({"role": "user", "content": blocks}));
             }
             index += 1;
         }
@@ -657,14 +739,41 @@ impl CodexResponsesProvider {
 
     fn convert_messages(messages: &[Message]) -> Vec<Value> {
         let mut items = Vec::new();
-        for message in messages {
+        let mut index = 0usize;
+        while index < messages.len() {
+            let message = &messages[index];
             match message.role.as_str() {
                 "system" => {}
-                "tool" => items.push(json!({
-                    "type": "function_call_output",
-                    "call_id": message.tool_call_id.clone().unwrap_or_default(),
-                    "output": message.content,
-                })),
+                "tool" => {
+                    // Responses function output is text-only; attach images in
+                    // a follow-up user message after the tool block.
+                    let mut images = Vec::new();
+                    while index < messages.len() && messages[index].role == "tool" {
+                        let tool_message = &messages[index];
+                        items.push(json!({
+                            "type": "function_call_output",
+                            "call_id": tool_message.tool_call_id.clone().unwrap_or_default(),
+                            "output": tool_message.content,
+                        }));
+                        images.extend(tool_message.images.iter().cloned());
+                        index += 1;
+                    }
+                    if !images.is_empty() {
+                        let mut content = vec![json!({
+                            "type": "input_text",
+                            "text": "Image output from the tool results above. Inspect it and continue."
+                        })];
+                        content.extend(images.iter().map(|image| {
+                            json!({"type": "input_image", "image_url": image.data_url()})
+                        }));
+                        items.push(json!({
+                            "type": "message",
+                            "role": "user",
+                            "content": content,
+                        }));
+                    }
+                    continue;
+                }
                 "assistant" => {
                     if !message.content.is_empty() {
                         items.push(json!({
@@ -684,15 +793,23 @@ impl CodexResponsesProvider {
                     }
                 }
                 _ => {
-                    if !message.content.is_empty() {
+                    let mut content = Vec::new();
+                    if !message.content.trim().is_empty() {
+                        content.push(json!({"type": "input_text", "text": message.content}));
+                    }
+                    content.extend(message.images.iter().map(|image| {
+                        json!({"type": "input_image", "image_url": image.data_url()})
+                    }));
+                    if !content.is_empty() {
                         items.push(json!({
                             "type": "message",
                             "role": "user",
-                            "content": [{"type": "input_text", "text": message.content}],
+                            "content": content,
                         }));
                     }
                 }
             }
+            index += 1;
         }
         items
     }
@@ -1457,6 +1574,50 @@ mod tests {
         assert_eq!(converted[0]["type"], "function");
         assert_eq!(converted[0]["function"]["name"], "read");
         assert_eq!(converted[0]["function"]["parameters"]["type"], "object");
+    }
+
+    #[test]
+    fn passes_images_to_each_transport() {
+        let call = ToolCall::new("read", json!({"path": "pixel.png"}));
+        let message = Message::tool_with_images(
+            &call,
+            "Image attached.",
+            vec![ImageAttachment::new("image/png", "AAAA", "pixel.png")],
+        );
+
+        let openai = OpenAiCompatibleProvider::convert_messages(&[message.clone()]);
+        assert_eq!(openai[0]["role"], "tool");
+        assert_eq!(openai[1]["role"], "user");
+        assert_eq!(openai[1]["content"][1]["type"], "image_url");
+        assert!(openai[1]["content"][1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+
+        let anthropic = AnthropicProvider::convert_messages(&[message.clone()]);
+        assert_eq!(anthropic[0]["role"], "user");
+        assert_eq!(
+            anthropic[0]["content"][0]["content"][1]["type"],
+            "image"
+        );
+
+        let codex = CodexResponsesProvider::convert_messages(&[message]);
+        assert_eq!(codex[0]["type"], "function_call_output");
+        assert_eq!(codex[1]["content"][1]["type"], "input_image");
+    }
+
+    #[test]
+    fn user_images_use_content_parts() {
+        let message = Message::user_with_images(
+            "what is this?",
+            vec![ImageAttachment::new("image/jpeg", "BBBB", "photo.jpg")],
+        );
+        let openai = OpenAiCompatibleProvider::convert_messages(&[message.clone()]);
+        assert_eq!(openai[0]["content"][0]["text"], "what is this?");
+        assert_eq!(openai[0]["content"][1]["type"], "image_url");
+
+        let anthropic = AnthropicProvider::convert_messages(&[message]);
+        assert_eq!(anthropic[0]["content"][1]["type"], "image");
     }
 
     #[test]

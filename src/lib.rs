@@ -5,6 +5,7 @@ pub mod cli;
 pub mod config;
 pub mod goals;
 pub mod history;
+pub mod interrupt;
 pub mod learning;
 pub mod llm;
 pub mod memory;

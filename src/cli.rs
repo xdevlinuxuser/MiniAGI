@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use rustyline::error::ReadlineError;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -502,6 +503,16 @@ fn rebuild(
 }
 
 // --------------------------------------------------------------------- chat
+fn input_history_path(home: &Path) -> PathBuf {
+    home.join("input_history.txt")
+}
+
+fn chat_editor(home: &Path) -> Option<rustyline::DefaultEditor> {
+    let mut editor = rustyline::DefaultEditor::new().ok()?;
+    let _ = editor.load_history(&input_history_path(home));
+    Some(editor)
+}
+
 fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&str>) -> Result<()> {
     let ui = UI::new(true);
     if onboarding::needs_setup(&options.home, options.provider.as_deref()) {
@@ -528,17 +539,49 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
         &app.cwd().display().to_string(),
         env!("CARGO_PKG_VERSION"),
     );
+    if crate::utils::is_tty_stdin() {
+        crate::interrupt::install();
+    }
+    let mut editor = if crate::utils::is_tty_stdin() && crate::utils::is_tty_stdout() {
+        chat_editor(&app.home)
+    } else {
+        None
+    };
 
     loop {
-        ui.prompt("you> ");
-        let mut line = String::new();
-        if io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
-            println!();
-            break;
-        }
+        let line = if let Some(editor) = editor.as_mut() {
+            let prompt = ui.prompt_text("you> ");
+            match editor.readline(&prompt) {
+                Ok(line) => line,
+                Err(ReadlineError::Interrupted) => {
+                    crate::interrupt::note_idle_press();
+                    continue;
+                }
+                Err(ReadlineError::Eof) => {
+                    println!();
+                    break;
+                }
+                Err(error) => {
+                    ui.error(&format!("input error: {error}"));
+                    break;
+                }
+            }
+        } else {
+            ui.prompt("you> ");
+            let mut line = String::new();
+            if io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+                println!();
+                break;
+            }
+            line
+        };
+        crate::interrupt::reset_idle();
         let input = line.trim().to_string();
         if input.is_empty() {
             continue;
+        }
+        if let Some(editor) = editor.as_mut() {
+            let _ = editor.add_history_entry(input.as_str());
         }
         if input.starts_with('/') {
             match handle_slash(&input, options, &mut app, &mut agent, &ui) {
@@ -558,16 +601,27 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
             let _ = agent.session_mut().save_meta();
             untitled = false;
         }
-        match agent.run(&input) {
+        crate::interrupt::begin();
+        let result = agent.run(&input);
+        let cancelled = crate::interrupt::cancelled();
+        crate::interrupt::end();
+        match result {
             Ok(_) => {
                 save_transcript(&app.home, agent.session_mut(), &ui);
                 println!()
+            }
+            Err(_) if cancelled => {
+                save_transcript(&app.home, agent.session_mut(), &ui);
+                ui.info("cancelled");
             }
             Err(error) => {
                 save_transcript(&app.home, agent.session_mut(), &ui);
                 ui.error(&format!("{error:#}"))
             }
         }
+    }
+    if let Some(mut editor) = editor.take() {
+        let _ = editor.save_history(&input_history_path(&app.home));
     }
     save_transcript(&app.home, agent.session_mut(), &ui);
     Ok(())
@@ -583,6 +637,70 @@ fn save_transcript(home: &Path, session: &mut Session, ui: &UI) -> Option<PathBu
     }
 }
 
+/// Change an interactive setting. Shared by `/set` and the older one-off
+/// commands (`/model`, `/provider`, `/mode`, `/cwd`).
+fn apply_setting(
+    key: &str,
+    value: &str,
+    options: &mut Options,
+    app: &mut Arc<App>,
+    agent: &mut Agent,
+    ui: &UI,
+) -> Result<()> {
+    let key = key.trim().to_ascii_lowercase();
+    let value = value.trim();
+    match key.as_str() {
+        "mode" | "permission" | "permissions" => {
+            if value.is_empty() {
+                ui.info(&format!("mode: {}", app.permission_mode()));
+            } else if !matches!(value, "full" | "ask" | "readonly") {
+                ui.warn("usage: /set mode full|ask|readonly");
+            } else {
+                options.mode = Some(value.to_string());
+                rebuild(options, app, agent, ui)?;
+                ui.success(&format!("Permission mode: {value}"));
+            }
+        }
+        "model" => {
+            if value.is_empty() {
+                ui.info(&format!("current model: {}", app.model()));
+            } else {
+                options.model = Some(value.to_string());
+                rebuild(options, app, agent, ui)?;
+                ui.success(&format!("Model: {}", app.model()));
+            }
+        }
+        "provider" => {
+            if value.is_empty() {
+                ui.info(&format!("current provider: {}", app.provider_label()));
+            } else {
+                options.provider = Some(value.to_string());
+                options.model = None;
+                rebuild(options, app, agent, ui)?;
+                ui.success(&format!("Provider: {}", app.provider_label()));
+            }
+        }
+        "cwd" | "dir" | "directory" => {
+            if value.is_empty() {
+                ui.info(&format!("cwd: {}", app.cwd().display()));
+            } else {
+                let path = resolve_path(&app.cwd(), value);
+                if !path.is_dir() {
+                    ui.warn(&format!("not a directory: {}", path.display()));
+                } else {
+                    app.set_cwd(&path);
+                    options.cwd = path.clone();
+                    ui.success(&format!("cwd: {}", path.display()));
+                }
+            }
+        }
+        other => ui.warn(&format!(
+            "unknown setting '{other}'. Try /set model|provider|mode|cwd."
+        )),
+    }
+    Ok(())
+}
+
 fn handle_slash(
     line: &str,
     options: &mut Options,
@@ -594,7 +712,13 @@ fn handle_slash(
     let command = parts.next().unwrap_or("").trim();
     let rest = parts.next().unwrap_or("").trim();
     match command {
-        "/help" | "/?" => ui.help(),
+        "/help" | "/?" => {
+            if rest.is_empty() {
+                ui.help();
+            } else {
+                ui.help_command(rest);
+            }
+        }
         "/clear" | "/cls" => ui.clear(),
         "/stream" | "/streem" => {
             let state = if rest.is_empty() || rest == "on" { "on" } else { "off" };
@@ -659,6 +783,108 @@ fn handle_slash(
                 for (index, todo) in session.meta.todos.iter().enumerate() {
                     println!("  {}. [{}] {}", index + 1, todo.status, todo.text);
                 }
+            }
+        }
+        "/stats" => {
+            let session = agent.session();
+            ui.info(&format!("session: {} · {}", session.id, session.meta.title));
+            ui.info(&format!(
+                "messages: {} (context limit {})",
+                session.messages.len(),
+                app.config.max_context_messages
+            ));
+            ui.info(&format!(
+                "tokens: prompt {} · completion {} · total {}",
+                session.meta.usage.prompt_tokens,
+                session.meta.usage.completion_tokens,
+                session.meta.usage.total_tokens
+            ));
+            ui.info(&format!(
+                "provider: {} · model: {}",
+                app.provider_label(),
+                app.model()
+            ));
+            match session.meta.history_file.as_deref() {
+                Some(name) if !name.trim().is_empty() => ui.info(&format!(
+                    "transcript: {}",
+                    history::history_dir(&app.home).join(name).display()
+                )),
+                _ => ui.info("transcript: not written yet"),
+            }
+        }
+        "/last" => {
+            let count = rest.trim().parse::<usize>().unwrap_or(1).clamp(1, 20);
+            let mut replies: Vec<&str> = agent
+                .messages()
+                .iter()
+                .filter(|message| message.role == "assistant" && !message.content.trim().is_empty())
+                .map(|message| message.content.trim())
+                .collect();
+            if replies.is_empty() {
+                ui.info("no assistant responses yet");
+            } else {
+                let start = replies.len().saturating_sub(count);
+                for reply in replies.drain(start..) {
+                    println!("{reply}");
+                    println!();
+                }
+            }
+        }
+        "/search" => {
+            if rest.is_empty() {
+                ui.warn("usage: /search <text>");
+            } else {
+                let needle = rest.to_ascii_lowercase();
+                let mut matches = 0;
+                for message in agent.messages() {
+                    if message.content.to_ascii_lowercase().contains(&needle) {
+                        matches += 1;
+                        println!(
+                            "{} {}",
+                            ui.cyan(&message.role),
+                            truncate(message.content.trim(), 400)
+                        );
+                    }
+                }
+                if matches == 0 {
+                    ui.info(&format!("no matches for '{rest}'"));
+                }
+            }
+        }
+        "/retry" => {
+            crate::interrupt::begin();
+            let result = agent.retry_last();
+            let cancelled = crate::interrupt::cancelled();
+            crate::interrupt::end();
+            match result {
+                Ok(Some(_)) => {
+                    save_transcript(&app.home, agent.session_mut(), ui);
+                    ui.success("retried the last turn");
+                }
+                Ok(None) => ui.info("no user turn to retry"),
+                Err(_) if cancelled => {
+                    save_transcript(&app.home, agent.session_mut(), ui);
+                    ui.info("cancelled");
+                }
+                Err(error) => ui.error(&format!("{error:#}")),
+            }
+        }
+        "/undo" => match agent.undo_last_turn()? {
+            Some(text) => {
+                save_transcript(&app.home, agent.session_mut(), ui);
+                ui.success(&format!("removed user turn: {}", truncate(&text, 160)));
+            }
+            None => ui.info("no user turn to undo"),
+        },
+        "/compact" => {
+            let (before, after) = agent.compact_now();
+            save_transcript(&app.home, agent.session_mut(), ui);
+            if before == after {
+                ui.info("context is already compact");
+            } else {
+                ui.success(&format!(
+                    "compacted context: {before} -> {after} messages"
+                ));
             }
         }
         "/chat" => {
@@ -764,32 +990,26 @@ fn handle_slash(
                 ui.out(&app.goals.prompt_block());
             }
         }
-        "/mode" => {
-            if !matches!(rest, "full" | "ask" | "readonly") {
-                ui.warn("usage: /mode full|ask|readonly");
+        "/mode" => apply_setting("mode", rest, options, app, agent, ui)?,
+        "/model" => apply_setting("model", rest, options, app, agent, ui)?,
+        "/provider" => apply_setting("provider", rest, options, app, agent, ui)?,
+        "/set" => {
+            let (key, value) = if let Some((key, value)) = rest.split_once('=') {
+                (key.trim(), value.trim())
             } else {
-                options.mode = Some(rest.to_string());
-                rebuild(options, app, agent, ui)?;
-                ui.success(&format!("Permission mode: {rest}"));
-            }
-        }
-        "/model" => {
-            if rest.is_empty() {
-                ui.info(&format!("current model: {}", app.model()));
+                let mut set_parts = rest.splitn(2, char::is_whitespace);
+                let key = set_parts.next().unwrap_or("").trim();
+                let value = set_parts.next().unwrap_or("").trim();
+                (key, value)
+            };
+            if key.is_empty() {
+                ui.info(&format!("model: {}", app.model()));
+                ui.info(&format!("provider: {}", app.provider_label()));
+                ui.info(&format!("mode: {}", app.permission_mode()));
+                ui.info(&format!("cwd: {}", app.cwd().display()));
+                ui.info("usage: /set <model|provider|mode|cwd> <value>");
             } else {
-                options.model = Some(rest.to_string());
-                rebuild(options, app, agent, ui)?;
-                ui.success(&format!("Model: {}", app.model()));
-            }
-        }
-        "/provider" => {
-            if rest.is_empty() {
-                ui.info(&format!("current provider: {}", app.provider_label()));
-            } else {
-                options.provider = Some(rest.to_string());
-                options.model = None;
-                rebuild(options, app, agent, ui)?;
-                ui.success(&format!("Provider: {}", app.provider_label()));
+                apply_setting(key, value, options, app, agent, ui)?;
             }
         }
         "/models" => {
@@ -831,20 +1051,7 @@ fn handle_slash(
                 app.config.http_timeout,
             )?;
         }
-        "/cwd" => {
-            if rest.is_empty() {
-                ui.info(&format!("cwd: {}", app.cwd().display()));
-            } else {
-                let path = resolve_path(&app.cwd(), rest);
-                if !path.is_dir() {
-                    ui.warn(&format!("not a directory: {}", path.display()));
-                } else {
-                    app.set_cwd(&path);
-                    options.cwd = path.clone();
-                    ui.success(&format!("cwd: {}", path.display()));
-                }
-            }
-        }
+        "/cwd" => apply_setting("cwd", rest, options, app, agent, ui)?,
         "/reflect" => {
             match learning::reflect(app, agent.messages())? {
                 Some(report) => ui.success(&format!("Reflection: {}", report.summary())),

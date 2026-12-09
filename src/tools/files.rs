@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use super::base::*;
+use super::media::{is_image_path, load_image};
 use crate::utils::{
     human_size, is_probably_binary, read_text, relpath, resolve_path,
 };
@@ -70,7 +71,7 @@ impl Tool for ReadTool {
     }
 
     fn description(&self) -> &'static str {
-        "Read a text file with line numbers, or list a directory. Supports offset and limit. Refuses binary files."
+        "Read a text file with line numbers, list a directory, or attach an image (PNG, JPEG, WEBP, GIF, BMP) so you can see it. Supports offset and limit for text. Refuses other binary files."
     }
 
     fn parameters(&self) -> Value {
@@ -100,6 +101,21 @@ impl Tool for ReadTool {
             let limit = u64_arg(args, "limit").unwrap_or(500) as usize;
             let listing = list_dir(&path, &ctx.app.cwd(), hidden, limit);
             return ToolResult::ok(format!("Directory: {}\n{}", path.display(), listing));
+        }
+        // Images are sent to the model as vision input instead of being
+        // rejected as binary data.
+        if is_image_path(&path) {
+            return match load_image(&path) {
+                Ok(image) => ToolResult::ok_with_images(
+                    format!(
+                        "Image: {} ({}). Attached for viewing.",
+                        path.display(),
+                        image.mime
+                    ),
+                    vec![image],
+                ),
+                Err(error) => ToolResult::fail(format!("Error: {error}")),
+            };
         }
         let metadata = match fs::metadata(&path) {
             Ok(metadata) => metadata,

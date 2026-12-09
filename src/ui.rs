@@ -11,6 +11,191 @@ pub struct UI {
     pub verbose: bool,
 }
 
+/// Usage, one-line summary, and expanded help for every slash command.
+const COMMANDS: &[(&str, &str, &str)] = &[
+    (
+        "/help [command]",
+        "show help for all commands or one",
+        "With no argument, lists every command. With a command name, shows its usage and notes, for example /help set.",
+    ),
+    (
+        "/clear",
+        "clear the screen (keeps this conversation)",
+        "Clears the terminal display only; the conversation and transcript are untouched.",
+    ),
+    (
+        "/stream [on|off]",
+        "toggle streaming responses",
+        "Sets the streaming preference reported for this chat.",
+    ),
+    (
+        "/new [title]",
+        "start a new session",
+        "Saves the current transcript and starts a fresh session, optionally with a title.",
+    ),
+    (
+        "/resume <id>",
+        "resume a saved session",
+        "Loads a saved session by id. Run /sessions to find ids.",
+    ),
+    (
+        "/sessions",
+        "list saved sessions",
+        "Prints saved session ids, titles, update times, and providers.",
+    ),
+    (
+        "/session",
+        "show current session info",
+        "Shows the session id, title, message count, token usage, provider, mode, and todos.",
+    ),
+    (
+        "/stats",
+        "session, context, and transcript stats",
+        "Shows message and token counts plus the current transcript path.",
+    ),
+    (
+        "/last [n]",
+        "show the last assistant response(s)",
+        "Prints the most recent assistant replies; defaults to one and accepts a count.",
+    ),
+    (
+        "/search <text>",
+        "search this conversation",
+        "Case-insensitive search over the messages in the current session.",
+    ),
+    (
+        "/retry",
+        "re-run the last user turn",
+        "Drops the previous answer and tool traffic, then runs the last user message again.",
+    ),
+    (
+        "/undo",
+        "remove the last user turn",
+        "Rewinds the current session to just before the last user message.",
+    ),
+    (
+        "/compact",
+        "trim live context (kept in history)",
+        "Compacts the live context window now; dropped messages are retained in history and summarized.",
+    ),
+    (
+        "/chat history",
+        "open the chat history folder",
+        "Opens the transcript folder in the system file manager.",
+    ),
+    (
+        "/chat history list",
+        "list saved chat transcripts",
+        "Lists transcript files with size and modification time.",
+    ),
+    (
+        "/chat history show [file]",
+        "print a transcript (default latest)",
+        "Prints a transcript by name or search text; with no argument, prints the latest.",
+    ),
+    (
+        "/chat history export [path]",
+        "copy a transcript elsewhere",
+        "Copies a transcript to the given path. A leading text argument narrows which transcript to use.",
+    ),
+    (
+        "/tools",
+        "list tools",
+        "Lists every tool available to the model, including whether it mutates files or the system.",
+    ),
+    (
+        "/memory [query]",
+        "show recent or matching memories",
+        "With no query, shows recent memories. With text, shows the closest matches.",
+    ),
+    (
+        "/skills [name]",
+        "list skills or show one",
+        "With no name, lists installed skills. With a name, prints that skill's full text.",
+    ),
+    (
+        "/goals",
+        "show goals",
+        "Prints the current goal list and progress.",
+    ),
+    (
+        "/goal add <text>",
+        "add a goal",
+        "Adds a new goal to GOALS.md.",
+    ),
+    (
+        "/set <key> <value>",
+        "change model, provider, mode, or cwd",
+        "Keys: model, provider, mode, cwd. Both `/set model <name>` and `/set model=<name>` work. Run /set with no arguments to see current values. /model, /provider, /mode, and /cwd remain available as shortcuts.",
+    ),
+    (
+        "/mode <full|ask|readonly>",
+        "change permission mode for this chat",
+        "Shortcut for /set mode. full allows everything, ask confirms mutating tools, readonly blocks them.",
+    ),
+    (
+        "/model <name>",
+        "change model for this chat",
+        "Shortcut for /set model. With no name, shows the current model.",
+    ),
+    (
+        "/models [sync] [provider]",
+        "detailed model list",
+        "Shows provider metadata and models for the current or named provider. Add sync to refresh the cached list first.",
+    ),
+    (
+        "/provider <name>",
+        "change provider for this chat",
+        "Shortcut for /set provider. With no name, shows the current provider.",
+    ),
+    (
+        "/cwd <path>",
+        "change working directory",
+        "Shortcut for /set cwd. Relative paths are resolved from the current working directory.",
+    ),
+    (
+        "/reflect",
+        "reflect on this session and learn",
+        "Runs a reflection pass that can store memories and propose skills.",
+    ),
+    (
+        "/dream",
+        "consolidate memories and create insights",
+        "Consolidates recent memory and skills into a dream report.",
+    ),
+    (
+        "/doctor",
+        "show environment/provider status",
+        "Prints the active provider, permission mode, home, cwd, and store counts.",
+    ),
+    (
+        "/init",
+        "create missing home files",
+        "Creates any missing files in the MiniAGI home without overwriting existing ones.",
+    ),
+    (
+        "/reset",
+        "wipe home and reset to defaults",
+        "Deletes the MiniAGI home and recreates the default scaffold. This cannot be undone.",
+    ),
+    (
+        "/quit",
+        "exit",
+        "Leaves the chat. You can also press Ctrl+C twice while idle.",
+    ),
+];
+
+fn canonical_command(name: &str) -> &str {
+    match name {
+        "?" => "help",
+        "q" | "exit" => "quit",
+        "cls" => "clear",
+        "streem" => "stream",
+        "skill" => "skills",
+        other => other,
+    }
+}
+
 impl UI {
     pub fn new(verbose: bool) -> Self {
         let color = crate::utils::is_tty_stdout()
@@ -75,6 +260,17 @@ impl UI {
         let _ = io::stdout().flush();
     }
 
+    /// Prompt string for line editors: ANSI escapes are wrapped in `\x01` and
+    /// `\x02` so cursor movement counts the visible width, not the escape bytes.
+    pub fn prompt_text(&self, text: &str) -> String {
+        let styled = self.cyan(text);
+        if self.color {
+            format!("\x01{styled}\x02")
+        } else {
+            styled
+        }
+    }
+
     pub fn raw_prompt(&self, text: &str) {
         print!("{text}");
         let _ = io::stdout().flush();
@@ -107,46 +303,48 @@ impl UI {
     }
 
     pub fn help(&self) {
+        println!("{}", self.bold("Commands"));
+        for (usage, summary, _) in COMMANDS {
+            println!("  {:<32} {}", self.cyan(usage), summary);
+        }
+        println!();
         println!(
             "{}",
-            self.bold("Commands")
+            self.dim(
+                "type /help <command> for details · ↑/↓ recalls earlier input · Ctrl+C cancels a response · twice when idle exits"
+            )
         );
-        for (command, description) in [
-            ("/help", "show this help"),
-            ("/clear", "clear the screen (keeps this conversation)"),
-            ("/stream [on|off]", "toggle streaming responses"),
-            ("/new [title]", "start a new session"),
-            ("/resume <id>", "resume a saved session"),
-            ("/sessions", "list saved sessions"),
-            ("/session", "show current session info"),
-            ("/stats", "session, context, and transcript stats"),
-            ("/last [n]", "show the last assistant response(s)"),
-            ("/search <text>", "search this conversation"),
-            ("/retry", "re-run the last user turn"),
-            ("/undo", "remove the last user turn"),
-            ("/compact", "trim live context (kept in history)"),
-            ("/chat history", "open the chat history folder"),
-            ("/chat history list", "list saved chat transcripts"),
-            ("/chat history show [file]", "print a transcript (default latest)"),
-            ("/chat history export [path]", "copy a transcript elsewhere"),
-            ("/tools", "list tools"),
-            ("/memory [query]", "show recent or matching memories"),
-            ("/skills [name]", "list skills or show one"),
-            ("/goals", "show goals"),
-            ("/goal add <text>", "add a goal"),
-            ("/mode <full|ask|readonly>", "change permission mode for this chat"),
-            ("/model <name>", "change model for this chat"),
-            ("/models [sync] [provider]", "detailed model list"),
-            ("/provider <name>", "change provider for this chat"),
-            ("/cwd <path>", "change working directory"),
-            ("/reflect", "reflect on this session and learn"),
-            ("/dream", "consolidate memories and create insights"),
-            ("/doctor", "show environment/provider status"),
-            ("/init", "create missing home files"),
-            ("/reset", "wipe home and reset to defaults"),
-            ("/quit", "exit"),
-        ] {
-            println!("  {:<28} {}", self.cyan(command), description);
+    }
+
+    /// Show detailed help for one command (or every entry sharing its name).
+    pub fn help_command(&self, query: &str) {
+        let raw = query.trim();
+        if raw.is_empty() {
+            return self.help();
+        }
+        let normalized = raw.trim_start_matches('/').to_ascii_lowercase();
+        let name = canonical_command(&normalized);
+        let mut found = false;
+        for (usage, summary, detail) in COMMANDS {
+            let first = usage
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_start_matches('/');
+            if first == name || usage.trim_start_matches('/') == name {
+                if found {
+                    println!();
+                }
+                found = true;
+                println!("{}", self.bold(usage));
+                println!("  {summary}");
+                println!("  {}", self.dim(detail));
+            }
+        }
+        if !found {
+            self.warn(&format!(
+                "unknown command '{raw}' — run /help for the list"
+            ));
         }
     }
 

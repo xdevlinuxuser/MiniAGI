@@ -1,8 +1,10 @@
 pub mod base;
 
 mod bash;
+mod desktop;
 mod files;
 mod goal;
+mod media;
 mod memory_tools;
 mod search;
 mod skill_tools;
@@ -32,6 +34,8 @@ impl ToolRegistry {
                 Box::new(search::GrepTool),
                 Box::new(web::WebFetchTool),
                 Box::new(web::WebSearchTool),
+                Box::new(desktop::ScreenshotTool),
+                Box::new(desktop::ComputerTool),
                 Box::new(task::TaskTool),
                 Box::new(time::TimeTool),
                 Box::new(todo::TodoTool),

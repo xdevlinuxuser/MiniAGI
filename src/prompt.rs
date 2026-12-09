@@ -1,7 +1,7 @@
 use crate::app::App;
 use crate::config::{AGENTS_TEMPLATE, AUTHOR, SOUL_TEMPLATE};
 use crate::session::Message;
-use crate::utils::{date_only, read_text};
+use crate::utils::read_text;
 
 pub fn build_system_prompt(
     app: &App,
@@ -29,6 +29,15 @@ pub fn build_system_prompt(
         credentials.into_iter().take(20).collect::<Vec<_>>().join(", ")
     };
     let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let now = chrono::Local::now();
+    let datetime = now.format("%A, %Y-%m-%d %H:%M:%S %:z").to_string();
+    let host = std::env::var("HOSTNAME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| read_text(&std::path::Path::new("/etc/hostname"), Some(4096)).ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
     let context_summary = if context_summary.trim().is_empty() {
         String::new()
     } else {
@@ -45,7 +54,8 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 # SOUL\n{soul}\n\n\
 # OPERATING RULES (AGENTS.md)\n{agents}\n\n\
 # ENVIRONMENT\n\
-- Date: {date}\n\
+- Current date and time: {datetime} (local, captured when this turn started)\n\
+- Host: {host}\n\
 - OS: {os}\n\
 - Working directory: {cwd}\n\
 - MiniAGI home: {home}\n\
@@ -58,6 +68,7 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 # AVAILABLE SKILLS\n{skills}\n\n\
 # HOW TO ACT\n\
 - Inspect before assuming. Use read/list/glob/grep instead of guessing about files.\n\
+- The date and time above are current as of this turn. For anything time-sensitive (today, now, schedules, recent news), confirm with the time tool or the web tools instead of trusting memory.\n\
 - Use bash for real work, but state destructive plans first and back up when practical.\n\
 - For multi-step work, plan with the todo tool and keep it current.\n\
 - Verify changes by running tests or reading the result.\n\
@@ -67,7 +78,8 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 - If you have enough information, answer without calling a tool. If the task needs action, act.\n\
 - Be warm, conversational, and human-like. Use emojis naturally to express tone and highlight key points.\n\
 - Highlight important text using color tags: [red]...[/red], [yellow]...[/yellow], [green]...[/green], [cyan]...[/cyan], [bold]...[/bold], plus **bold** and `code`.\n",
-        date = date_only(),
+        datetime = datetime,
+        host = host,
         os = os,
         author = AUTHOR,
         cwd = app.cwd().display(),

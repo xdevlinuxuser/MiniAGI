@@ -5,7 +5,8 @@
 A minimal, self-improving personal AI agent with **full access to your computer**, written in Rust.
 
 MiniAGI is an operator: it reads and writes files, runs shell
-commands, searches the web, delegates subtasks, remembers durable facts, writes its own
+commands, searches the web, **sees images and screenshots**, controls the mouse and
+keyboard, delegates subtasks, remembers durable facts, writes its own
 skills, and works autonomously toward goals. It is intentionally small enough to read in
 one sitting.
 
@@ -30,6 +31,8 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
 
 - **Rust, single binary.** No Python runtime, no virtualenv, no Node.
 - **Full PC access.** The `bash` tool is not sandboxed. Permissions are configurable.
+- **Eyes and hands.** It can open image files, capture the screen, and control the
+  mouse and keyboard through the local desktop session.
 - **Self-improving.** It writes long-term memory, goals, lessons, and reusable skills that
   are injected into future sessions. Reflection runs automatically after tool-using sessions.
 - **Small and legible.** Around 9k lines of straightforward Rust across 20 top-level modules.
@@ -45,11 +48,16 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
 
 ### Quick Install (One-line)
 
-You can install MiniAGI directly with `curl`:
+You can install MiniAGI directly with `curl`. The installer resolves the newest
+GitHub release, verifies its SHA-256 checksum when one is published, and installs
+the precompiled binary to `~/.local/bin`:
 
 ```bash
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
+
+Pin a version with `MINIAGI_VERSION=v2.0.0` or change the destination with
+`MINIAGI_INSTALL_DIR="$HOME/bin"`.
 
 ### Manual Install
 
@@ -81,6 +89,8 @@ This creates `~/.miniagi`:
 | `GOALS.md` | Persistent goals used by autopilot |
 | `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill |
 | `sessions/` | Full transcripts and metadata |
+| `screenshots/` | Screen captures requested by the model |
+| `input_history.txt` | Up/down arrow history for the chat prompt |
 | `logs/` | `audit.jsonl`, `reflections.jsonl`, `dreams.jsonl` |
 | `config.json` | Runtime configuration |
 | `DREAMS.md` | Consolidated insights from offline reflection |
@@ -215,22 +225,35 @@ miniagi autopilot --goal "Set up CI" --cycles 3
 
 ### Interactive commands
 
-`/help`, `/new`, `/resume <id>`, `/sessions`, `/session`, `/tools`, `/memory [query]`,
-`/skills [name]`, `/goals`, `/goal add <text>`, `/mode full|ask|readonly`,
+`/help [command]`, `/new`, `/resume <id>`, `/sessions`, `/session`, `/stats`,
+`/last [n]`, `/search <text>`, `/retry`, `/undo`, `/compact`,
+`/tools`, `/memory [query]`, `/skills [name]`, `/goals`, `/goal add <text>`,
+`/set <key> <value>`, `/mode full|ask|readonly`,
 `/model <name>`, `/models [sync] [provider]`, `/provider <name>`, `/cwd <path>`,
 `/reflect`, `/dream`, `/doctor`, `/init`, `/quit`.
+
+`/set` changes `model`, `provider`, `mode`, or `cwd` in one place; `/model`,
+`/provider`, `/mode`, and `/cwd` remain as shortcuts. Run `/help <command>` for
+usage details, or `/help` alone for the full list.
+
+Press **Ctrl+C** while the model is responding to cancel that response and
+return to the prompt. Press it twice while idle to exit the chat. Use the **up and
+down arrow keys** at the prompt to walk through earlier inputs; history is saved in
+`<home>/input_history.txt`.
 
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
 | `bash` | Run a shell command with a timeout and captured output |
-| `read` | Read files with line numbers, or list directories |
+| `read` | Read files with line numbers, list directories, or attach an image (PNG/JPEG/WEBP/GIF/BMP) for vision models |
 | `write` | Write a file and create parent directories |
 | `edit` | Exact-text replacement with ambiguity protection |
 | `list` | Directory listing with sizes |
 | `glob` | Find files by pattern, newest first |
 | `grep` | Regex/literal content search with include filters |
+| `screenshot` | Capture the screen and attach it to the conversation |
+| `computer` | Move/click/scroll the mouse and type or press keys |
 | `webfetch` | Fetch a URL and convert HTML to readable text |
 | `websearch` | Tavily, Brave, Serper, or DuckDuckGo fallback |
 | `task` | Delegate a self-contained subtask to a subagent |
@@ -239,7 +262,13 @@ miniagi autopilot --goal "Set up CI" --cycles 3
 | `skill` / `learn` | Load procedures; save new skills, lessons, insights |
 | `goal` | Read/update `GOALS.md` during autonomous work |
 
-Tool output is truncated, binary files are refused, and secret values are redacted before
+Image files are read directly by `read`; screenshots use `grim` (Wayland) or
+`scrot`/`gnome-screenshot`/`spectacle`/ImageMagick (X11) and `screencapture` on
+macOS. `computer` uses `xdotool` on X11 or `ydotool` on Wayland. Install whichever
+utility matches your session; missing utilities produce a clear error instead of
+silently failing.
+
+Tool output is truncated, non-image binary files are refused, and secret values are redacted before
 anything is added to the transcript.
 
 ## Permissions and safety

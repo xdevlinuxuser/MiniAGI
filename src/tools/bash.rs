@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::fs::File;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
 use super::base::*;
@@ -92,21 +92,33 @@ impl Tool for BashTool {
             }
         };
 
+        let deadline = Instant::now() + Duration::from_secs(timeout);
         let mut timed_out = false;
-        let status = match child.wait_timeout(Duration::from_secs(timeout)) {
-            Ok(Some(status)) => Some(status),
-            Ok(None) => {
-                timed_out = true;
+        let mut cancelled = false;
+        let status = loop {
+            if crate::interrupt::cancelled() {
+                cancelled = true;
                 let _ = child.kill();
                 let _ = child.wait();
-                None
+                break None;
             }
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&out_path);
-                let _ = std::fs::remove_file(&err_path);
-                return ToolResult::fail(format!("Error: failed waiting for command: {error}"));
+            match child.wait_timeout(Duration::from_millis(100)) {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        timed_out = true;
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break None;
+                    }
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = std::fs::remove_file(&out_path);
+                    let _ = std::fs::remove_file(&err_path);
+                    return ToolResult::fail(format!("Error: failed waiting for command: {error}"));
+                }
             }
         };
 
@@ -115,6 +127,17 @@ impl Tool for BashTool {
         let stderr = read_text(&err_path, Some(max_output)).unwrap_or_default();
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&err_path);
+
+        if cancelled {
+            let mut detail = String::from("Error: cancelled by user.");
+            if !stdout.trim().is_empty() {
+                detail.push_str(&format!("\n--- stdout ---\n{}", stdout.trim_end()));
+            }
+            if !stderr.trim().is_empty() {
+                detail.push_str(&format!("\n--- stderr ---\n{}", stderr.trim_end()));
+            }
+            return ToolResult::fail(detail);
+        }
 
         let mut parts = Vec::new();
         if timed_out {
@@ -141,6 +164,7 @@ impl Tool for BashTool {
         ToolResult {
             output,
             ok: !timed_out && status.map(|status| status.success()).unwrap_or(false),
+            images: Vec::new(),
         }
     }
 }

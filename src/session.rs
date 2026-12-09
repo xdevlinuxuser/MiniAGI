@@ -48,6 +48,37 @@ impl Usage {
     }
 }
 
+/// An image attached to a message, stored as base64 so it can be replayed to
+/// vision-capable models across turns.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct ImageAttachment {
+    #[serde(default = "default_image_mime")]
+    pub mime: String,
+    pub data: String,
+    /// Original path (or `screenshot:<tool>`) for display and debugging.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+}
+
+fn default_image_mime() -> String {
+    "image/png".to_string()
+}
+
+impl ImageAttachment {
+    pub fn new(mime: impl Into<String>, data: impl Into<String>, path: impl Into<String>) -> Self {
+        Self {
+            mime: mime.into(),
+            data: data.into(),
+            path: path.into(),
+        }
+    }
+
+    /// `data:<mime>;base64,<payload>` for OpenAI-style image parts.
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.mime, self.data)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Message {
     pub role: String,
@@ -59,6 +90,9 @@ pub struct Message {
     pub tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Images the model should see alongside this message (vision input).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageAttachment>,
     /// Local timestamp for transcript rendering. Older session files may omit it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ts: String,
@@ -72,8 +106,15 @@ impl Message {
             tool_calls: Vec::new(),
             tool_call_id: None,
             name: None,
+            images: Vec::new(),
             ts: now_iso(),
         }
+    }
+
+    pub fn user_with_images(content: &str, images: Vec<ImageAttachment>) -> Self {
+        let mut message = Self::user(content);
+        message.images = images;
+        message
     }
 
     pub fn assistant(content: &str, tool_calls: Vec<ToolCall>) -> Self {
@@ -83,17 +124,27 @@ impl Message {
             tool_calls,
             tool_call_id: None,
             name: None,
+            images: Vec::new(),
             ts: now_iso(),
         }
     }
 
     pub fn tool(call: &ToolCall, content: &str) -> Self {
+        Self::tool_with_images(call, content, Vec::new())
+    }
+
+    pub fn tool_with_images(
+        call: &ToolCall,
+        content: &str,
+        images: Vec<ImageAttachment>,
+    ) -> Self {
         Self {
             role: "tool".to_string(),
             content: content.to_string(),
             tool_calls: Vec::new(),
             tool_call_id: Some(call.id.clone()),
             name: Some(call.name.clone()),
+            images,
             ts: now_iso(),
         }
     }
