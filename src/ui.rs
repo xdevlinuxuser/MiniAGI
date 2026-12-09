@@ -284,13 +284,13 @@ impl UI {
             self.dim("a small self-improving agent with full access to this computer")
         );
         println!(
-            "{} {}  {} {}",
+            "{} {} {} {}",
             self.dim("mode:"),
             mode,
             self.dim("home:"),
             home
         );
-        println!("{} {}", self.dim("cwd:  "), cwd);
+        println!("{} {}", self.dim("cwd:"), cwd);
         println!("{}", self.dim("type /help for commands, /quit to exit"));
         println!();
     }
