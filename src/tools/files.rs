@@ -66,11 +66,11 @@ fn list_dir(path: &Path, base: &Path, hidden: bool, limit: usize) -> String {
 pub struct ReadTool;
 
 impl Tool for ReadTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "read"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Read a text file with line numbers, list a directory, or attach an image (PNG, JPEG, WEBP, GIF, BMP) so you can see it. Supports offset and limit for text. Refuses other binary files."
     }
 
@@ -176,11 +176,11 @@ impl Tool for ReadTool {
 pub struct WriteTool;
 
 impl Tool for WriteTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "write"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Write a file, creating parent directories. Overwrites existing files. Use edit for small changes."
     }
 
@@ -224,11 +224,11 @@ impl Tool for WriteTool {
 pub struct EditTool;
 
 impl Tool for EditTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "edit"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Replace exact text in a file. Fails if the old text is missing or ambiguous unless replace_all is true."
     }
 
@@ -302,11 +302,11 @@ impl Tool for EditTool {
 pub struct ListTool;
 
 impl Tool for ListTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "list"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "List a directory with file sizes, or show basic information about a file."
     }
 

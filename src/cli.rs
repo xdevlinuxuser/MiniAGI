@@ -11,8 +11,10 @@ use std::time::Duration;
 
 use crate::agent::Agent;
 use crate::app::App;
+use crate::capabilities;
 use crate::config::{ensure_home, resolve_home, Config};
-use crate::goals::GoalsStore;
+use crate::evaluate;
+use crate::goals::{Goal, GoalsStore};
 use crate::history;
 use crate::learning;
 use crate::llm::{build_provider, MockItem, MockProvider, Provider};
@@ -20,15 +22,16 @@ use crate::memory::MemoryStore;
 use crate::models::{self, ModelCache};
 use crate::onboarding::{self, SetupOptions};
 use crate::permissions::{describe_call, ConfirmFn, ConfirmOutcome, PermissionManager};
+use crate::plan::PlanStore;
 use crate::providers::{self};
 use crate::secrets::Secrets;
 use crate::session::{Message, Session, SessionStore, ToolCall};
 use crate::skills::SkillStore;
 use crate::tools::ToolRegistry;
+use crate::triggers::TriggerQueue;
 use crate::ui::UI;
-use crate::utils::{
-    expand_tilde, now_iso, read_text, resolve_path, slugify, truncate,
-};
+use crate::utils::{expand_tilde, now_iso, read_text, resolve_path, slugify, truncate};
+use crate::world::WorldModel;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -127,6 +130,17 @@ enum Command {
         #[command(subcommand)]
         action: GoalsAction,
     },
+    /// Inspect or refresh the environment world model.
+    World {
+        /// One of: summary, refresh, json, processes, disks, network, services, tools, git, dir.
+        #[arg(default_value = "summary")]
+        action: String,
+    },
+    /// Inspect durable execution plans.
+    Plans {
+        #[command(subcommand)]
+        action: PlansAction,
+    },
     /// List or show saved sessions.
     Sessions {
         #[command(subcommand)]
@@ -154,8 +168,40 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         interval: u64,
     },
+    /// Run due scheduled triggers and, optionally, open goals until stopped.
+    Watch {
+        /// Seconds to sleep between polls.
+        #[arg(long, default_value_t = 15)]
+        interval: u64,
+        /// Stop after this many polls (0 runs until interrupted).
+        #[arg(long, default_value_t = 0)]
+        cycles: u64,
+        /// Also work on open GOALS.md goals when no trigger is due.
+        #[arg(long)]
+        goals: bool,
+        /// Steps per session (default: config autonomy_steps).
+        #[arg(long)]
+        steps: Option<u32>,
+    },
+    /// Queue or inspect scheduled follow-up work.
+    Triggers {
+        #[command(subcommand)]
+        action: TriggersAction,
+    },
     /// Run a scripted offline demo with a mock model.
     Demo,
+    /// Run honest self-checks of memory, plans, skills, tools, and world model.
+    Eval {
+        /// Also send a tiny request to the model provider.
+        #[arg(long)]
+        ping: bool,
+    },
+    /// Show what this machine can actually do.
+    Capabilities {
+        /// Print the full graph as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Configure a provider: interactive wizard or scripted flags.
     Setup {
         /// Provider id or alias (e.g. gemini, openai-codex, kilocode).
@@ -276,6 +322,54 @@ enum GoalsAction {
 }
 
 #[derive(Subcommand, Debug)]
+enum PlansAction {
+    /// List all plans, newest updated first.
+    List,
+    /// Show one plan, or the only open plan.
+    Show { id: Option<String> },
+    /// Create a plan. Steps may be given after the goal.
+    Add {
+        #[arg(required = true, num_args = 1..)]
+        parts: Vec<String>,
+    },
+    /// Update a step: --step N --status done --result ... --verification ...
+    Step {
+        id: String,
+        #[arg(long)]
+        step: usize,
+        #[arg(long, default_value = "done")]
+        status: String,
+        #[arg(long)]
+        result: Option<String>,
+        #[arg(long)]
+        verification: Option<String>,
+    },
+    /// Mark a whole plan done, paused, failed, or active.
+    Status { id: String, status: String },
+    /// Delete a plan.
+    Delete { id: String },
+}
+
+#[derive(Subcommand, Debug)]
+enum TriggersAction {
+    /// List queued triggers.
+    List,
+    /// Queue a prompt now, with an optional delay or absolute time.
+    Add {
+        #[arg(required = true, num_args = 1..)]
+        prompt: Vec<String>,
+        #[arg(long)]
+        in_seconds: Option<i64>,
+        #[arg(long)]
+        at: Option<String>,
+    },
+    /// Cancel a queued trigger.
+    Cancel { id: String },
+    /// Remove every queued trigger.
+    Clear,
+}
+
+#[derive(Subcommand, Debug)]
 enum SessionsAction {
     List,
     Show { id: String },
@@ -310,7 +404,10 @@ impl Options {
             None => current,
         };
         if !cwd.is_dir() {
-            bail!("working directory does not exist or is not a directory: {}", cwd.display());
+            bail!(
+                "working directory does not exist or is not a directory: {}",
+                cwd.display()
+            );
         }
         Ok(Self {
             home: resolve_home(cli.home.as_deref()),
@@ -363,10 +460,12 @@ fn run_inner(cli: Cli) -> Result<()> {
         }
         Some(Command::Init { force }) => cmd_init(&options, force),
         Some(Command::Doctor { ping }) => cmd_doctor(&options, ping),
-        Some(Command::Tools) => cmd_tools(),
+        Some(Command::Tools) => cmd_tools(&options),
         Some(Command::Memory { action }) => cmd_memory(&options, action),
         Some(Command::Skills { action }) => cmd_skills(&options, action),
         Some(Command::Goals { action }) => cmd_goals(&options, action),
+        Some(Command::World { action }) => cmd_world(&options, &action),
+        Some(Command::Plans { action }) => cmd_plans(&options, action),
         Some(Command::Sessions { action }) => cmd_sessions(&options, action),
         Some(Command::Config { action }) => cmd_config(&options, action),
         Some(Command::Dream) => cmd_dream(&options),
@@ -376,7 +475,16 @@ fn run_inner(cli: Cli) -> Result<()> {
             steps,
             interval,
         }) => cmd_autopilot(&options, cycles, goal.as_deref(), steps, interval),
+        Some(Command::Watch {
+            interval,
+            cycles,
+            goals,
+            steps,
+        }) => cmd_watch(&options, interval, cycles, goals, steps),
+        Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
+        Some(Command::Eval { ping }) => cmd_eval(&options, ping),
+        Some(Command::Capabilities { json }) => cmd_capabilities(&options, json),
         Some(Command::Setup {
             provider,
             api_key,
@@ -390,6 +498,14 @@ fn run_inner(cli: Cli) -> Result<()> {
 }
 
 fn build_app(options: &Options, ui: &UI) -> Result<Arc<App>> {
+    build_app_with(options, ui, None)
+}
+
+fn build_app_with(
+    options: &Options,
+    ui: &UI,
+    provider_override: Option<Box<dyn Provider>>,
+) -> Result<Arc<App>> {
     ensure_home(&options.home, false)?;
     let mut config = Config::load(&options.home);
     config.apply_env();
@@ -415,37 +531,42 @@ fn build_app(options: &Options, ui: &UI) -> Result<Arc<App>> {
     config.permission_mode = mode.clone();
 
     let secrets = Secrets::load(&options.home.join("SECRETS.md"));
-    let provider = build_provider(
-        &config,
-        &secrets,
-        options.provider.as_deref(),
-        options.model.as_deref(),
-        options.base_url.as_deref(),
-    )?;
+    let provider: Box<dyn Provider> = match provider_override {
+        Some(provider) => provider,
+        None => build_provider(
+            &config,
+            &secrets,
+            options.provider.as_deref(),
+            options.model.as_deref(),
+            options.base_url.as_deref(),
+        )?,
+    };
     let confirm: Option<ConfirmFn> = if mode == "ask" {
         if options.yes {
             Some(Box::new(|_, _, _| ConfirmOutcome::Allow))
         } else {
             let ui = ui.clone();
-            Some(Box::new(move |tool: &str, args: &Value, dangerous: bool| {
-                let label = if dangerous {
-                    "DANGEROUS tool request"
-                } else {
-                    "Tool permission"
-                };
-                ui.warn(&format!("{label}: {tool}"));
-                println!("  {}", describe_call(tool, args, 600));
-                ui.raw_prompt("Allow? [y]es / [n]o / [a]lways: ");
-                let mut line = String::new();
-                if io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
-                    return ConfirmOutcome::Deny;
-                }
-                match line.trim().to_ascii_lowercase().as_str() {
-                    "y" | "yes" => ConfirmOutcome::Allow,
-                    "a" | "always" => ConfirmOutcome::Always,
-                    _ => ConfirmOutcome::Deny,
-                }
-            }))
+            Some(Box::new(
+                move |tool: &str, args: &Value, dangerous: bool| {
+                    let label = if dangerous {
+                        "DANGEROUS tool request"
+                    } else {
+                        "Tool permission"
+                    };
+                    ui.warn(&format!("{label}: {tool}"));
+                    println!("  {}", describe_call(tool, args, 600));
+                    ui.raw_prompt("Allow? [y]es / [n]o / [a]lways: ");
+                    let mut line = String::new();
+                    if io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+                        return ConfirmOutcome::Deny;
+                    }
+                    match line.trim().to_ascii_lowercase().as_str() {
+                        "y" | "yes" => ConfirmOutcome::Allow,
+                        "a" | "always" => ConfirmOutcome::Always,
+                        _ => ConfirmOutcome::Deny,
+                    }
+                },
+            ))
         }
     } else {
         None
@@ -486,12 +607,7 @@ fn spawn_agent(app: Arc<App>, session: Session, ui: &UI, reflect: bool) -> Agent
     agent
 }
 
-fn rebuild(
-    options: &Options,
-    app: &mut Arc<App>,
-    agent: &mut Agent,
-    ui: &UI,
-) -> Result<()> {
+fn rebuild(options: &Options, app: &mut Arc<App>, agent: &mut Agent, ui: &UI) -> Result<()> {
     let mut session = agent.session().clone();
     let new_app = build_app(options, ui)?;
     session.meta.provider = new_app.provider_label();
@@ -529,7 +645,8 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
             &app.model(),
         )?)
     } else {
-        app.sessions.create("chat", &app.provider_label(), &app.model())?
+        app.sessions
+            .create("chat", &app.provider_label(), &app.model())?
     };
     let mut untitled = session.meta.title == "chat";
     let mut agent = spawn_agent(app.clone(), session, &ui, !options.no_reflect);
@@ -721,7 +838,11 @@ fn handle_slash(
         }
         "/clear" | "/cls" => ui.clear(),
         "/stream" | "/streem" => {
-            let state = if rest.is_empty() || rest == "on" { "on" } else { "off" };
+            let state = if rest.is_empty() || rest == "on" {
+                "on"
+            } else {
+                "off"
+            };
             ui.success(&format!("streaming: {state}"));
         }
         "/quit" | "/exit" | "/q" => return Ok(false),
@@ -882,9 +1003,7 @@ fn handle_slash(
             if before == after {
                 ui.info("context is already compact");
             } else {
-                ui.success(&format!(
-                    "compacted context: {before} -> {after} messages"
-                ));
+                ui.success(&format!("compacted context: {before} -> {after} messages"));
             }
         }
         "/chat" => {
@@ -892,7 +1011,9 @@ fn handle_slash(
             match chat_parts.next() {
                 Some("history") => match chat_parts.next() {
                     None | Some("open") => match history::open_dir(&app.home) {
-                        Ok(dir) => ui.success(&format!("opened chat history folder: {}", dir.display())),
+                        Ok(dir) => {
+                            ui.success(&format!("opened chat history folder: {}", dir.display()))
+                        }
                         Err(error) => ui.warn(&format!("{error}")),
                     },
                     Some("list") => {
@@ -919,9 +1040,15 @@ fn handle_slash(
                         let needle_and_dest: Vec<&str> = chat_parts.collect();
                         // last token is destination if more than one
                         let (needle, dest) = if needle_and_dest.len() >= 2 {
-                            (needle_and_dest[..needle_and_dest.len() - 1].join(" "), needle_and_dest[needle_and_dest.len() - 1])
+                            (
+                                needle_and_dest[..needle_and_dest.len() - 1].join(" "),
+                                needle_and_dest[needle_and_dest.len() - 1],
+                            )
                         } else {
-                            (String::new(), needle_and_dest.first().copied().unwrap_or(""))
+                            (
+                                String::new(),
+                                needle_and_dest.first().copied().unwrap_or(""),
+                            )
                         };
                         match history::resolve(&app.home, &needle) {
                             Some(src) => {
@@ -929,7 +1056,11 @@ fn handle_slash(
                                     let _ = std::fs::create_dir_all(parent);
                                 }
                                 match std::fs::copy(&src, dest) {
-                                    Ok(_) => ui.success(&format!("exported {} -> {}", src.display(), dest)),
+                                    Ok(_) => ui.success(&format!(
+                                        "exported {} -> {}",
+                                        src.display(),
+                                        dest
+                                    )),
                                     Err(error) => ui.warn(&format!("{error}")),
                                 }
                             }
@@ -952,9 +1083,13 @@ fn handle_slash(
             for (name, description, mutating) in app.tools.list() {
                 println!(
                     "  {:<12} {}{}",
-                    ui.cyan(name),
+                    ui.cyan(&name),
                     description,
-                    if mutating { ui.dim(" [mutating]") } else { String::new() }
+                    if mutating {
+                        ui.dim(" [mutating]")
+                    } else {
+                        String::new()
+                    }
                 );
             }
         }
@@ -975,7 +1110,12 @@ fn handle_slash(
             } else {
                 match app.skills.get(rest) {
                     Some(skill) => {
-                        println!("Skill: {}\nPath: {}\n\n{}", skill.name, skill.path.display(), skill.body);
+                        println!(
+                            "Skill: {}\nPath: {}\n\n{}",
+                            skill.name,
+                            skill.path.display(),
+                            skill.body
+                        );
                     }
                     None => ui.warn(&format!("skill '{rest}' not found")),
                 }
@@ -1052,12 +1192,10 @@ fn handle_slash(
             )?;
         }
         "/cwd" => apply_setting("cwd", rest, options, app, agent, ui)?,
-        "/reflect" => {
-            match learning::reflect(app, agent.messages())? {
-                Some(report) => ui.success(&format!("Reflection: {}", report.summary())),
-                None => ui.info("Nothing to reflect on yet."),
-            }
-        }
+        "/reflect" => match learning::reflect(app, agent.messages())? {
+            Some(report) => ui.success(&format!("Reflection: {}", report.summary())),
+            None => ui.info("Nothing to reflect on yet."),
+        },
         "/dream" => {
             ui.info("dreaming…");
             let report = learning::dream(app)?;
@@ -1070,11 +1208,18 @@ fn handle_slash(
             ui.info(&format!("cwd: {}", app.cwd().display()));
             ui.info(&format!("memories: {}", app.memory.count()));
             ui.info(&format!("skills: {}", app.skills.list().len()));
-            ui.info(&format!("open goals: {}", app.goals.list().iter().filter(|g| !g.done).count()));
+            ui.info(&format!(
+                "open goals: {}",
+                app.goals.list().iter().filter(|g| !g.done).count()
+            ));
         }
         "/init" => {
             let changed = ensure_home(&app.home, false)?;
-            ui.success(&format!("Home ready at {} ({} files created)", app.home.display(), changed.len()));
+            ui.success(&format!(
+                "Home ready at {} ({} files created)",
+                app.home.display(),
+                changed.len()
+            ));
         }
         "" => {}
         other => ui.warn(&format!("unknown command '{other}'. Try /help.")),
@@ -1126,7 +1271,9 @@ fn cmd_init(options: &Options, force: bool) -> Result<()> {
         println!("  Run: miniagi            (start chatting)");
         println!();
         println!("SOUL.md defines identity, AGENTS.md defines operating rules, SECRETS.md holds credentials.");
-        println!("Memory, skills, sessions, goals, and audit logs also live in this home directory.");
+        println!(
+            "Memory, skills, sessions, goals, and audit logs also live in this home directory."
+        );
     }
     Ok(())
 }
@@ -1199,9 +1346,7 @@ fn cmd_providers() -> Result<()> {
 fn resolve_def(name: &str) -> Result<&'static providers::ProviderDef> {
     let name = name.trim();
     if name.is_empty() || name.eq_ignore_ascii_case("auto") {
-        bail!(
-            "specify a provider id (run `miniagi providers` for the list, or `miniagi setup`)"
-        );
+        bail!("specify a provider id (run `miniagi providers` for the list, or `miniagi setup`)");
     }
     providers::find(name).ok_or_else(|| anyhow::anyhow!("unknown provider '{name}'"))
 }
@@ -1257,6 +1402,11 @@ fn provider_def_for(app: &App) -> Option<&'static providers::ProviderDef> {
 }
 
 /// Print a detailed view of a provider and its models.
+///
+/// Eight related inputs describe what to render; grouped into one struct
+/// would add indirection without clarity, so this is deliberately kept as a
+/// flat parameter list.
+#[allow(clippy::too_many_arguments)]
 fn show_models(
     ui: &UI,
     home: &Path,
@@ -1274,9 +1424,7 @@ fn show_models(
 
     let cache = ModelCache::load(home);
     let cached = cache.get(def.id);
-    let list = cached
-        .cloned()
-        .unwrap_or_else(|| models::fallback(def));
+    let list = cached.cloned().unwrap_or_else(|| models::fallback(def));
     let base = base_override
         .filter(|value| !value.trim().is_empty())
         .or_else(|| (!def.base_url.is_empty()).then_some(def.base_url))
@@ -1323,7 +1471,9 @@ fn show_models(
 
     println!();
     for model in &list {
-        let is_current = current_model.map(|current| current == model).unwrap_or(false);
+        let is_current = current_model
+            .map(|current| current == model)
+            .unwrap_or(false);
         let is_default = def.default_model == model;
         let marker = if is_current {
             ui.green("→")
@@ -1476,7 +1626,10 @@ fn cmd_doctor(options: &Options, ping: bool) -> Result<()> {
     if home.exists() {
         ui.success(&format!("home exists: {}", home.display()));
     } else {
-        ui.error(&format!("home missing: {} (run `miniagi init`)", home.display()));
+        ui.error(&format!(
+            "home missing: {} (run `miniagi init`)",
+            home.display()
+        ));
         failures += 1;
     }
     for name in [
@@ -1502,7 +1655,9 @@ fn cmd_doctor(options: &Options, ping: bool) -> Result<()> {
         if let Ok(metadata) = fs::metadata(&secrets_path) {
             let mode = metadata.permissions().mode() & 0o777;
             if mode & 0o077 != 0 {
-                ui.warn(&format!("SECRETS.md permissions are {mode:o} (should be 600)"));
+                ui.warn(&format!(
+                    "SECRETS.md permissions are {mode:o} (should be 600)"
+                ));
             } else {
                 ui.success(&format!("SECRETS.md permissions are {mode:o}"));
             }
@@ -1510,20 +1665,22 @@ fn cmd_doctor(options: &Options, ping: bool) -> Result<()> {
     }
 
     let config = Config::load(home);
-    match fs::read_to_string(home.join("config.json")) {
-        Ok(text) => match serde_json::from_str::<Config>(&text) {
+    if let Ok(text) = fs::read_to_string(home.join("config.json")) {
+        match serde_json::from_str::<Config>(&text) {
             Ok(_) => ui.success("config.json parses"),
             Err(error) => {
                 ui.error(&format!("config.json is invalid: {error}"));
                 failures += 1;
             }
-        },
-        Err(_) => {}
+        }
     }
     ui.info(&format!("permission mode: {}", config.validate_mode()));
     ui.info(&format!(
         "model override: {}",
-        config.model.clone().unwrap_or_else(|| "(provider default)".to_string())
+        config
+            .model
+            .clone()
+            .unwrap_or_else(|| "(provider default)".to_string())
     ));
 
     let secrets = Secrets::load(&secrets_path);
@@ -1563,10 +1720,9 @@ fn cmd_doctor(options: &Options, ping: bool) -> Result<()> {
                     &[],
                     Some(16),
                 ) {
-                    Ok(response) => ui.success(&format!(
-                        "ping: {}",
-                        truncate(response.text.trim(), 200)
-                    )),
+                    Ok(response) => {
+                        ui.success(&format!("ping: {}", truncate(response.text.trim(), 200)))
+                    }
                     Err(error) => {
                         ui.error(&format!("ping failed: {error:#}"));
                         failures += 1;
@@ -1601,8 +1757,9 @@ fn which(name: &str) -> Option<PathBuf> {
 }
 
 // -------------------------------------------------------------------- tools
-fn cmd_tools() -> Result<()> {
-    let tools = ToolRegistry::build();
+fn cmd_tools(options: &Options) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let tools = ToolRegistry::build().with_custom(&options.home);
     println!("{} tools available:", tools.len());
     for (name, description, mutating) in tools.list() {
         println!(
@@ -1686,7 +1843,7 @@ fn cmd_skills(options: &Options, action: SkillsAction) -> Result<()> {
                     } else {
                         &skill.description
                     },
-                    format!("  [{}]", skill.slug)
+                    format_args!("  [{}]", skill.slug)
                 );
             }
         }
@@ -1753,6 +1910,150 @@ fn cmd_goals(options: &Options, action: GoalsAction) -> Result<()> {
     Ok(())
 }
 
+// -------------------------------------------------------------------- plans
+fn cmd_plans(options: &Options, action: PlansAction) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let store = PlanStore::new(&options.home);
+    match action {
+        PlansAction::List => {
+            let plans = store.list();
+            if plans.is_empty() {
+                println!("No plans yet. Create one with `miniagi plans add \"goal\"`.");
+            }
+            for plan in plans {
+                println!(
+                    "{}  [{}]  {}/{}  {}",
+                    plan.id,
+                    plan.status,
+                    plan.done_steps(),
+                    plan.steps.len(),
+                    plan.goal
+                );
+            }
+        }
+        PlansAction::Show { id } => match store.get(id.as_deref().unwrap_or("")) {
+            Some(plan) => print!("{}", plan.render()),
+            None => bail!("plan not found"),
+        },
+        PlansAction::Add { parts } => {
+            let mut parts = parts.into_iter();
+            let goal = parts.next().unwrap_or_default();
+            let plan = store.create(&goal, parts.collect())?;
+            print!("{}", plan.render());
+        }
+        PlansAction::Step {
+            id,
+            step,
+            status,
+            result,
+            verification,
+        } => match store.update_step(
+            &id,
+            step,
+            &status,
+            result.as_deref(),
+            verification.as_deref(),
+        )? {
+            Some(plan) => print!("{}", plan.render()),
+            None => bail!("plan '{id}' not found"),
+        },
+        PlansAction::Status { id, status } => match store.set_status(&id, &status)? {
+            Some(plan) => print!("{}", plan.render()),
+            None => bail!("plan '{id}' not found"),
+        },
+        PlansAction::Delete { id } => {
+            if store.delete(&id)? {
+                println!("Deleted plan '{id}'.");
+            } else {
+                bail!("plan '{id}' not found");
+            }
+        }
+    }
+    Ok(())
+}
+
+// -------------------------------------------------------------------- world
+fn cmd_world(options: &Options, action: &str) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let model = WorldModel::new(&options.home);
+    let snapshot = if action == "refresh" {
+        let (snapshot, changes) = model.refresh(&options.cwd);
+        if changes.is_empty() {
+            eprintln!("no changes since the last snapshot");
+        } else {
+            eprintln!("changes:");
+            for change in changes {
+                eprintln!("  - {change}");
+            }
+        }
+        snapshot
+    } else {
+        let ttl = Config::load(&options.home).world_ttl;
+        model.ensure_fresh(&options.cwd, ttl)
+    };
+    match action {
+        "json" => println!("{}", serde_json::to_string_pretty(&snapshot)?),
+        "processes" => {
+            for process in &snapshot.processes {
+                println!(
+                    "{}  {:.1}% cpu  {:.1}% mem  {}",
+                    process.pid, process.cpu, process.memory, process.name
+                );
+            }
+        }
+        "disks" => {
+            for disk in &snapshot.disks {
+                println!(
+                    "{}  {:.1} GB free / {:.1} GB  ({}% used)",
+                    disk.mount,
+                    disk.available_kb as f64 / 1_048_576.0,
+                    disk.total_kb as f64 / 1_048_576.0,
+                    disk.use_percent
+                );
+            }
+        }
+        "network" => {
+            println!("hostname: {}", snapshot.network.hostname);
+            if !snapshot.network.default_gateway.is_empty() {
+                println!("gateway: {}", snapshot.network.default_gateway);
+            }
+            if !snapshot.network.dns_servers.is_empty() {
+                println!("dns: {}", snapshot.network.dns_servers.join(", "));
+            }
+            for interface in &snapshot.network.interfaces {
+                println!("{interface}");
+            }
+        }
+        "services" => {
+            for service in &snapshot.services {
+                println!("{}  {}", service.protocol, service.address);
+            }
+        }
+        "tools" => {
+            for (name, present) in &snapshot.applications {
+                println!("{}  {name}", if *present { "yes" } else { "no " });
+            }
+        }
+        "git" => match &snapshot.git {
+            Some(git) => {
+                println!("root: {}", git.root);
+                println!("branch: {}", git.branch);
+                println!("head: {}", git.head);
+                println!("dirty files: {}", git.dirty_files);
+            }
+            None => println!("not inside a git repository"),
+        },
+        "dir" => {
+            println!("{}", snapshot.cwd);
+            for entry in &snapshot.cwd_entries {
+                println!("  {entry}");
+            }
+        }
+        _ => println!("{}", snapshot.prompt_block(6000)),
+    }
+    Ok(())
+}
+
 // ----------------------------------------------------------------- sessions
 fn cmd_sessions(options: &Options, action: SessionsAction) -> Result<()> {
     ensure_home(&options.home, false)?;
@@ -1766,11 +2067,7 @@ fn cmd_sessions(options: &Options, action: SessionsAction) -> Result<()> {
             for meta in sessions {
                 println!(
                     "{}  {}  {}  ({} tokens, {})",
-                    meta.id,
-                    meta.title,
-                    meta.updated,
-                    meta.usage.total_tokens,
-                    meta.provider
+                    meta.id, meta.title, meta.updated, meta.usage.total_tokens, meta.provider
                 );
             }
         }
@@ -1845,6 +2142,63 @@ fn cmd_dream(options: &Options) -> Result<()> {
     Ok(())
 }
 
+// --------------------------------------------------------------- evaluation
+fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
+    let ui = UI::new(false);
+    let app = match build_app(options, &ui) {
+        Ok(app) => app,
+        Err(error) if !ping => {
+            ui.warn(&format!(
+                "no model provider available; running offline checks only ({error})"
+            ));
+            let provider: Box<dyn Provider> = Box::new(MockProvider::text("offline"));
+            build_app_with(options, &ui, Some(provider))?
+        }
+        Err(error) => return Err(error),
+    };
+    let report = evaluate::run(&app, ping);
+    println!("{}", report.summary());
+    if !report.ok() {
+        bail!("{} self-check(s) failed", report.failed());
+    }
+    Ok(())
+}
+
+fn cmd_capabilities(options: &Options, json: bool) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let config = Config::load(&options.home);
+    let tools = ToolRegistry::build();
+    let names: std::collections::HashSet<String> = tools
+        .list()
+        .into_iter()
+        .map(|(name, _, _)| name.to_string())
+        .collect();
+    let model = WorldModel::new(&options.home);
+    let snapshot = model.ensure_fresh(&options.cwd, config.world_ttl);
+    let graph =
+        capabilities::assess_from(&names, &snapshot.applications, capabilities::gui_session());
+    if json {
+        println!("{}", serde_json::to_string_pretty(&graph)?);
+        return Ok(());
+    }
+    println!("{}", graph.summary());
+    for capability in &graph.available {
+        println!("  yes  {:<18} {}", capability.id, capability.description);
+    }
+    for capability in &graph.unavailable {
+        let missing = if capability.missing.is_empty() {
+            "not detected".to_string()
+        } else {
+            capability.missing.join(", ")
+        };
+        println!(
+            "  no   {:<18} {} (missing: {})",
+            capability.id, capability.description, missing
+        );
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- autopilot
 fn cmd_autopilot(
     options: &Options,
@@ -1881,39 +2235,223 @@ fn cmd_autopilot(
             ui.dim(&format!("goal {}: {}", open.index, open.text))
         );
         let title = format!("autopilot: {}", truncate(&open.text, 40));
-        let session = app
-            .sessions
-            .create(&title, &app.provider_label(), &app.model())?;
-        let mut agent = spawn_agent(app.clone(), session, &ui, !options.no_reflect);
-        agent.set_max_steps(max_steps);
-        let prompt = format!(
-            "You are working autonomously toward this goal:\n\n{}\n\n\
-Work until it is complete. Use tools and verify the result. \
-When the goal is actually done, mark it done with the goal tool (ref \"{}\"). \
-If you are blocked, record the blocker with remember and leave the goal open. \
-Do not ask the user questions.",
-            open.text, open.index
-        );
-        match agent.run(&prompt) {
-            Ok(_) => {
-                let status = app
-                    .goals
-                    .list()
-                    .into_iter()
-                    .find(|goal| goal.index == open.index);
-                match status {
-                    Some(goal) if goal.done => ui.success("Goal marked done."),
-                    Some(_) => ui.warn("Goal remains open."),
-                    None => ui.warn("Goal was removed."),
-                }
-            }
-            Err(error) => {
-                ui.error(&format!("autopilot stopped: {error:#}"));
-                break;
-            }
+        if let Err(error) = work_on_goal(&app, &ui, &open, max_steps, !options.no_reflect) {
+            ui.error(&format!("autopilot stopped on '{}': {error:#}", title));
+            break;
         }
         if interval > 0 && cycle < cycles {
             std::thread::sleep(Duration::from_secs(interval));
+        }
+    }
+    Ok(())
+}
+
+/// Run one autonomous session for an open goal, reusing its durable plan and
+/// updating plan status from the observed result. Shared by autopilot and watch.
+fn work_on_goal(
+    app: &Arc<App>,
+    ui: &UI,
+    open: &Goal,
+    max_steps: u32,
+    reflect: bool,
+) -> Result<bool> {
+    let title = format!("autopilot: {}", truncate(&open.text, 40));
+    let session = app
+        .sessions
+        .create(&title, &app.provider_label(), &app.model())?;
+    let plan = match app
+        .plans
+        .list()
+        .into_iter()
+        .find(|plan| plan.is_open() && plan.goal.eq_ignore_ascii_case(&open.text))
+    {
+        Some(plan) => plan,
+        None => app.plans.create(
+            &open.text,
+            vec![
+                "Inspect the environment and define what done means".to_string(),
+                "Do the work with tools".to_string(),
+                "Verify the result and record evidence".to_string(),
+            ],
+        )?,
+    };
+    let mut agent = spawn_agent(app.clone(), session, ui, reflect);
+    agent.set_max_steps(max_steps);
+    let prompt = format!(
+        "You are working autonomously toward this goal:\n\n{}\n\n\
+Durable plan: {} ({} of {} steps done).\n{}\n\n\
+Work until it is complete. Use tools and verify the result. Keep the plan current with the plan tool: \
+mark each step in_progress while working, then done with the verification evidence. \
+When the goal is actually done, mark it done with the goal tool (ref \"{}\"). \
+If you are blocked, record the blocker with remember, leave the goal open, and set the plan status to paused. \
+Do not ask the user questions.",
+        open.text,
+        plan.id,
+        plan.done_steps(),
+        plan.steps.len(),
+        plan.render(),
+        open.index
+    );
+    agent.run(&prompt)?;
+    let status = app
+        .goals
+        .list()
+        .into_iter()
+        .find(|goal| goal.index == open.index);
+    match status {
+        Some(goal) if goal.done => {
+            let _ = app.plans.set_status(&plan.id, "done");
+            ui.success("Goal marked done.");
+            Ok(true)
+        }
+        Some(_) => {
+            ui.warn("Goal remains open.");
+            Ok(false)
+        }
+        None => {
+            ui.warn("Goal was removed.");
+            Ok(true)
+        }
+    }
+}
+
+// ------------------------------------------------------------------- watch
+fn cmd_watch(
+    options: &Options,
+    interval: u64,
+    cycles: u64,
+    goals: bool,
+    steps: Option<u32>,
+) -> Result<()> {
+    let ui = UI::new(true);
+    let app = build_app(options, &ui)?;
+    ui.banner(
+        &app.permission_mode(),
+        &app.home.display().to_string(),
+        &app.cwd().display().to_string(),
+        env!("CARGO_PKG_VERSION"),
+    );
+    let queue = TriggerQueue::new(&app.home);
+    let max_steps = steps.unwrap_or(app.config.autonomy_steps).max(1);
+    let interval = interval.max(1);
+    let mut polls = 0u64;
+    loop {
+        polls += 1;
+        let due = queue.due();
+        if let Some(trigger) = due.first() {
+            println!();
+            println!(
+                "{} {}",
+                ui.bold(&format!("trigger {}", trigger.id)),
+                ui.dim(&format!("due {}", trigger.when()))
+            );
+            let title = format!("trigger: {}", truncate(&trigger.prompt, 40));
+            let session = app
+                .sessions
+                .create(&title, &app.provider_label(), &app.model())?;
+            let mut agent = spawn_agent(app.clone(), session, &ui, !options.no_reflect);
+            agent.set_max_steps(max_steps);
+            let prompt = format!(
+                "A scheduled trigger fired.\n\nCreated: {}\nSource: {}\nDue: {}\n\n{}\n\n\
+Work autonomously until this is complete. Verify with tools instead of assuming, \
+and record anything durable with remember. Do not ask the user questions.",
+                trigger.created,
+                if trigger.source.is_empty() {
+                    "unknown"
+                } else {
+                    &trigger.source
+                },
+                trigger.when(),
+                trigger.prompt
+            );
+            match agent.run(&prompt) {
+                Ok(_) => {
+                    queue.complete(&trigger.id)?;
+                    ui.success(&format!("Trigger {} completed.", trigger.id));
+                }
+                Err(error) => {
+                    queue.fail(&trigger.id, &format!("{error:#}"))?;
+                    ui.error(&format!(
+                        "Trigger {} failed (attempt {}): {error:#}",
+                        trigger.id,
+                        trigger.attempts + 1
+                    ));
+                }
+            }
+        } else if goals {
+            match app.goals.next_open() {
+                Some(open) => {
+                    println!();
+                    println!(
+                        "{} {}",
+                        ui.bold("watch"),
+                        ui.dim(&format!("goal {}: {}", open.index, open.text))
+                    );
+                    if let Err(error) =
+                        work_on_goal(&app, &ui, &open, max_steps, !options.no_reflect)
+                    {
+                        ui.error(&format!("goal {} failed: {error:#}", open.index));
+                    }
+                }
+                None => ui.info("No due triggers or open goals."),
+            }
+        } else {
+            ui.info(&format!("No due triggers ({} queued).", queue.pending()));
+        }
+        if cycles > 0 && polls >= cycles {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(interval));
+    }
+    Ok(())
+}
+
+fn cmd_triggers(options: &Options, action: TriggersAction) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let queue = TriggerQueue::new(&options.home);
+    match action {
+        TriggersAction::List => {
+            let triggers = queue.list();
+            if triggers.is_empty() {
+                println!("No scheduled triggers.");
+            }
+            for trigger in triggers {
+                println!(
+                    "{}  due {}  attempts {}{}",
+                    trigger.id,
+                    trigger.when(),
+                    trigger.attempts,
+                    if trigger.last_error.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  last error: {}", trigger.last_error)
+                    }
+                );
+                println!("  {}", truncate(&trigger.prompt, 400));
+            }
+        }
+        TriggersAction::Add {
+            prompt,
+            in_seconds,
+            at,
+        } => {
+            let prompt = prompt.join(" ");
+            let trigger = match in_seconds {
+                Some(seconds) => queue.add_delay(&prompt, "cli", seconds)?,
+                None => queue.add(&prompt, "cli", at)?,
+            };
+            println!("Scheduled {} — due {}.", trigger.id, trigger.when());
+        }
+        TriggersAction::Cancel { id } => {
+            if queue.cancel(&id)? {
+                println!("Cancelled {id}.");
+            } else {
+                bail!("trigger '{id}' not found");
+            }
+        }
+        TriggersAction::Clear => {
+            let removed = queue.clear()?;
+            println!("Removed {removed} trigger(s).");
         }
     }
     Ok(())
@@ -1929,16 +2467,12 @@ fn cmd_demo() -> Result<()> {
     ensure_home(&home, false)?;
     let work = home.join("work");
     fs::create_dir_all(&work)?;
-    let mut config = Config::default();
-    config.permission_mode = "full".to_string();
-    config.auto_reflect = false;
+    let config = Config {
+        auto_reflect: false,
+        ..Default::default()
+    };
     let secrets = Secrets::load(&home.join("SECRETS.md"));
-    let permissions = Arc::new(PermissionManager::new(
-        "full",
-        &home,
-        None,
-        secrets.clone(),
-    ));
+    let permissions = Arc::new(PermissionManager::new("full", &home, None, secrets.clone()));
     let provider: Arc<dyn Provider> = Arc::new(MockProvider::new(vec![
         MockItem::Calls {
             text: String::new(),
@@ -1951,9 +2485,7 @@ fn cmd_demo() -> Result<()> {
             text: String::new(),
             calls: vec![ToolCall::new("read", json!({"path": "hello.txt"}))],
         },
-        MockItem::Text(
-            "Demo complete. I wrote hello.txt and read it back.".to_string(),
-        ),
+        MockItem::Text("Demo complete. I wrote hello.txt and read it back.".to_string()),
     ]));
     let app = Arc::new(App::new(
         home.clone(),
@@ -1968,11 +2500,9 @@ fn cmd_demo() -> Result<()> {
         ToolRegistry::build(),
         SessionStore::new(&home),
     ));
-    let session = app.sessions.create(
-        "demo",
-        &app.provider_label(),
-        &app.model(),
-    )?;
+    let session = app
+        .sessions
+        .create("demo", &app.provider_label(), &app.model())?;
     let mut agent = spawn_agent(app.clone(), session, &ui, false);
     ui.banner(
         &app.permission_mode(),

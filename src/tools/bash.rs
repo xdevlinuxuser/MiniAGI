@@ -10,11 +10,11 @@ use crate::utils::{read_text, resolve_path, truncate};
 pub struct BashTool;
 
 impl Tool for BashTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "bash"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Run a shell command with full access to the computer (no sandbox). Use for git, builds, tests, package managers, processes, and anything not covered by a dedicated tool. Returns exit code and combined output."
     }
 

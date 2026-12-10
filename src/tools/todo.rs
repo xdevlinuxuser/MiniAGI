@@ -62,11 +62,11 @@ fn item_to_todo(value: &Value) -> Option<Todo> {
 pub struct TodoTool;
 
 impl Tool for TodoTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "todo"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Read or update the working todo list for this session. Use it to plan multi-step work and track progress."
     }
 

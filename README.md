@@ -7,8 +7,8 @@ A minimal, self-improving personal AI agent with **full access to your computer*
 MiniAGI is an operator: it reads and writes files, runs shell
 commands, searches the web, **sees images and screenshots**, controls the mouse and
 keyboard, delegates subtasks, remembers durable facts, writes its own
-skills, and works autonomously toward goals. It is intentionally small enough to read in
-one sitting.
+skills, and works autonomously toward goals. It is kept deliberately compact and
+dependency-light.
 
 ```
 you> profile this machine, install ripgrep if missing, and save what you learned
@@ -35,7 +35,19 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   mouse and keyboard through the local desktop session.
 - **Self-improving.** It writes long-term memory, goals, lessons, and reusable skills that
   are injected into future sessions. Reflection runs automatically after tool-using sessions.
-- **Small and legible.** Around 9k lines of straightforward Rust across 20 top-level modules.
+  Memory is layered, skills are versioned with measured reliability, and reflection merges
+  near-duplicates instead of piling them up.
+- **Environment-aware.** A persistent world model records hardware, disks, processes,
+  services, installed tools, git state, and the working directory. A capability graph turns
+  that into an honest "can I actually do this?" report before work starts.
+- **Durable plans.** Multi-turn work is tracked in `state/plans.json`, so an interrupted
+  run resumes at the next verified step instead of starting over.
+- **Background autonomy.** `miniagi watch` drains a durable trigger queue and open goals,
+  so the agent can schedule follow-up work for later or react to prompts queued by other
+  processes.
+- **Honest self-evaluation.** `miniagi eval` exercises the real memory, plan, skill, tool,
+  and world-model paths in throwaway directories and logs the result.
+- **Small and legible.** Around 16k lines of straightforward Rust across 27 top-level modules.
 - **Provider agnostic.** 40+ providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
   OpenCode Zen/Go, Ollama, and any OpenAI-compatible endpoint.
@@ -87,11 +99,12 @@ This creates `~/.miniagi`:
 | `SECRETS.md` | Credentials (`KEY=VALUE`, `chmod 600`, never overwritten) |
 | `MEMORY.md` + `memory.jsonl` | Long-term memory (human-readable + source of truth) |
 | `GOALS.md` | Persistent goals used by autopilot |
-| `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill |
+| `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill, with `versions/` and `stats.json` |
 | `sessions/` | Full transcripts and metadata |
+| `state/` | `world.json`, `plans.json`, and the `triggers/` queue |
 | `screenshots/` | Screen captures requested by the model |
 | `input_history.txt` | Up/down arrow history for the chat prompt |
-| `logs/` | `audit.jsonl`, `reflections.jsonl`, `dreams.jsonl` |
+| `logs/` | `audit.jsonl`, `reflections.jsonl`, `dreams.jsonl`, `skill_runs.jsonl`, `evaluations.jsonl`, `triggers.jsonl` |
 | `config.json` | Runtime configuration |
 | `DREAMS.md` | Consolidated insights from offline reflection |
 
@@ -215,11 +228,21 @@ miniagi skills list
 miniagi skills show deploy
 miniagi goals add "Ship the v0.2 release"
 miniagi goals list
+miniagi world                    # environment snapshot
+miniagi world refresh            # recapture and report changes
+miniagi capabilities             # what this machine can actually do
+miniagi plans list               # durable multi-turn plans
+miniagi plans show <id>
+miniagi triggers list            # queued follow-up work
+miniagi triggers add "check the deploy" --in-seconds 600
+miniagi watch --goals            # drain triggers and open goals
 miniagi sessions list
 miniagi sessions show <id>
 miniagi config show
 miniagi config set model gpt-4.1-mini
 miniagi dream                   # consolidate memory into insights and skills
+miniagi eval                    # honest self-checks in throwaway stores
+miniagi eval --ping             # also test the model provider
 miniagi autopilot --goal "Set up CI" --cycles 3
 ```
 
@@ -271,10 +294,14 @@ your edits are never overwritten.
 | `computer` | Move/click/scroll the mouse and type or press keys |
 | `webfetch` | Fetch a URL and convert HTML to readable text |
 | `websearch` | Tavily, Brave, Serper, or DuckDuckGo fallback |
-| `task` | Delegate a self-contained subtask to a subagent |
+| `task` | Delegate one subtask, or run up to eight role-scoped subtasks in parallel |
 | `todo` | Maintain a working plan for the session |
-| `remember` / `recall` / `forget` | Long-term memory management |
-| `skill` / `learn` | Load procedures; save new skills, lessons, insights |
+| `plan` | Create and resume durable plans that survive restarts |
+| `schedule` | Queue prompt-driven follow-up work for `miniagi watch` |
+| `world` | Inspect or refresh the hardware, process, network, service, git, and directory model |
+| `capability` | Report which capabilities are actually available on this machine |
+| `remember` / `recall` / `forget` | Layered long-term memory management (episodic, semantic, procedural, reflective, working) |
+| `skill` / `learn` | Load procedures, record measured outcomes, inspect versions; save skills, lessons, insights |
 | `goal` | Read/update `GOALS.md` during autonomous work |
 
 Image files are read directly by `read`; screenshots use `grim` (Wayland) or
@@ -285,6 +312,38 @@ silently failing.
 
 Tool output is truncated, non-image binary files are refused, and secret values are redacted before
 anything is added to the transcript.
+
+## World model, capabilities, and plans
+
+The world model is a cached snapshot of the machine: host and OS, CPU and memory, disks,
+top processes, network interfaces, listening services, installed tools, git branch and
+dirty state, and the current directory contents. It is captured from local commands,
+stored in `state/world.json`, refreshed when older than `world_ttl`, and diffed on refresh
+so the agent can notice what changed. The `world` tool exposes focused views and an
+explicit `refresh`.
+
+The capability graph combines the tool registry, the world snapshot, and whether a
+graphical session exists. A capability is only "available" when every required piece is
+present, so the agent can say "no desktop control here because `xdotool` is missing"
+instead of discovering that halfway through a task. Inspect it with `miniagi capabilities`
+or the `capability` tool.
+
+Durable plans live in `state/plans.json`. A plan has an objective, ordered steps, each
+step's status, result, verification evidence, and attempt count. `miniagi plans` and the
+`plan` tool create, resume, update, pause, and close them. Autopilot reuses the open plan
+for a goal, which makes interrupted autonomous work resumable rather than restartable.
+
+Scheduled work lives in `state/triggers/`. The `schedule` tool and `miniagi triggers` queue
+a prompt with an optional due time; `miniagi watch` runs each due prompt in a fresh session
+and removes it on success. Failed triggers are retried up to three times and then moved to
+`state/triggers/failed/`, so a broken trigger cannot spin forever. With `--goals`, watch
+also works on open `GOALS.md` goals when no trigger is due. Run it under `nohup`, systemd,
+or a terminal multiplexer for long-lived background autonomy.
+
+`miniagi eval` runs the real stores in temporary directories, checks the tool registry and
+world model, and appends a JSON record to `logs/evaluations.jsonl`. It exits nonzero when
+a check fails, so it is safe to use in CI. It runs offline without a configured provider;
+`--ping` additionally sends a tiny model request.
 
 ## Permissions and safety
 
@@ -306,15 +365,22 @@ back up important data.
 ## Self-improvement loop
 
 1. **Session** — the agent plans with `todo`, acts with tools, and verifies results.
+   Long-running work also gets a durable `plan` with per-step results and verification.
 2. **Reflection** — after a session that used tools, a second model call extracts durable
-   facts, lessons, at most one skill, and follow-up goals. Results go to `memory.jsonl`,
-   `SKILLS/`, and `GOALS.md`; a summary is written to `logs/reflections.jsonl`.
+   facts, lessons, at most one skill, and follow-up goals. Facts go to the semantic layer,
+   lessons to the reflective layer; near-duplicates are merged. A summary is written to
+   `logs/reflections.jsonl`.
 3. **Dream** — `miniagi dream` reviews recent memories, finds non-obvious connections,
-   writes insights, prunes stale memories, and can create new skills.
-4. **Autopilot** — `miniagi autopilot` picks the first open goal, runs a session with a
-   larger step budget, and asks the agent to mark the goal done only after verifying it.
-5. **Metabolism** — `SOUL.md`, `AGENTS.md`, memory, skills, and goals are injected into the
-   system prompt of every session, so behavior compounds over time.
+   writes insights, consolidates duplicates, prunes stale memories, and can create new skills.
+4. **Autopilot** — `miniagi autopilot` picks the first open goal, resumes or creates its
+   durable plan, runs a session with a larger step budget, and asks the agent to mark the
+   goal done only after verifying it.
+5. **Watch** — `miniagi watch` polls the trigger queue, runs due follow-ups, and optionally
+   picks up open goals. The agent can enqueue its own follow-up with the `schedule` tool.
+6. **Evaluation** — `miniagi eval` runs real round-trips through memory, plans, skills, the
+   tool registry, and the world model. Failures are reported, never papered over.
+7. **Metabolism** — `SOUL.md`, `AGENTS.md`, memory, skills, goals, active plans, the world
+   model, and the capability graph are injected into every session's system prompt.
 
 Disable step 2 per run with `--no-reflect` or in `config.json` with `"auto_reflect": false`.
 
@@ -338,6 +404,7 @@ Disable step 2 per run with `--no-reflect` or in `config.json` with `"auto_refle
 | `http_timeout` | `120` | HTTP request timeout in seconds (model calls and web) |
 | `websearch_provider` | `"auto"` | `auto`, `tavily`, `brave`, `serper`, `duckduckgo` |
 | `autonomy_steps` | `20` | Steps per autopilot cycle |
+| `world_ttl` | `300` | Seconds before the world model is recaptured automatically |
 
 Environment overrides: `MINIAGI_HOME`, `MINIAGI_PROVIDER`, `MINIAGI_MODEL`,
 `MINIAGI_BASE_URL`.
@@ -347,7 +414,7 @@ Environment overrides: `MINIAGI_HOME`, `MINIAGI_PROVIDER`, `MINIAGI_MODEL`,
 ```
 src/
   main.rs         thin entry point
-  cli.rs          clap commands, chat loop, autopilot, demo
+  cli.rs          clap commands, chat loop, autopilot, watch, demo
   app.rs          shared runtime state
   agent.rs        model/tool loop, events, compaction, reflection hook
   llm.rs          Provider trait, OpenAI-compatible, Anthropic, Codex Responses, Mock, detection
@@ -355,11 +422,16 @@ src/
   auth.rs         credential resolution and CLI token imports
   models.rs       model discovery, static fallbacks, cache
   onboarding.rs   first-run wizard and scripted setup
-  prompt.rs       system prompt assembly
-  tools/          base trait + bash/files/search/web/task/todo/memory/skill/goal
+  prompt.rs       system prompt assembly, including world, plans, and capabilities
+  tools/          base trait + bash/files/search/web/desktop/task/todo/memory/skill/goal/world/plan/schedule/capability
   permissions.rs  modes, dangerous patterns, audit log
-  memory.rs       JSONL store, relevance scoring, MEMORY.md rendering
-  skills.rs       SKILL.md frontmatter and skill store
+  world.rs        persistent environment snapshot, diffs, and prompt block
+  capabilities.rs derived capability graph from tools, commands, and session type
+  plan.rs         durable execution plans with per-step results and verification
+  triggers.rs     durable follow-up queue with due times, retries, and quarantine
+  evaluate.rs     isolated self-checks for memory, plans, skills, tools, and world
+  memory.rs       layered JSONL store, near-duplicate merging, relevance scoring, MEMORY.md
+  skills.rs       SKILL.md frontmatter, version archive, and measured reliability stats
   goals.rs        GOALS.md checkbox parser/editor
   learning.rs     reflection and dream consolidation
   session.rs      transcripts, metadata, todos, session store
@@ -370,8 +442,10 @@ src/
 tests/agent.rs    integration tests for the loop, tools, permissions, persistence
 ```
 
-The `task` tool spawns a child `Agent` with an ephemeral session and the same tools,
-memory, and skills. Depth is capped to prevent runaway delegation.
+The `task` tool spawns child `Agent`s with ephemeral sessions and the same tools, memory,
+and skills. Pass one `prompt` or a `tasks` array to run up to eight children in parallel.
+Each child can take a role — `explore`, `implement`, `review`, or `verify` — that adds
+focused instructions. Depth is capped to prevent runaway delegation.
 
 ## Development
 

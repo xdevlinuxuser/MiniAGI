@@ -22,12 +22,12 @@ fn tags_arg(args: &Value) -> Vec<String> {
 pub struct RememberTool;
 
 impl Tool for RememberTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "remember"
     }
 
-    fn description(&self) -> &'static str {
-        "Save a durable fact, preference, or lesson to long-term memory. Keep entries short and specific. Never store secret values."
+    fn description(&self) -> &str {
+        "Save a durable fact, preference, or lesson to long-term memory. Keep entries short and specific. Never store secret values. Use kind to choose the memory layer."
     }
 
     fn parameters(&self) -> Value {
@@ -36,7 +36,8 @@ impl Tool for RememberTool {
             "properties": {
                 "text": {"type": "string", "description": "The memory to store."},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional tags, e.g. ['user', 'preference']."},
-                "importance": {"type": "integer", "minimum": 1, "maximum": 5, "description": "1-5, default 3."}
+                "importance": {"type": "integer", "minimum": 1, "maximum": 5, "description": "1-5, default 3."},
+                "kind": {"type": "string", "enum": ["episodic", "semantic", "procedural", "reflective", "working"], "description": "Memory layer. Default semantic; use reflective for lessons and procedural for how-to knowledge."}
             },
             "required": ["text"],
             "additionalProperties": false
@@ -54,14 +55,16 @@ impl Tool for RememberTool {
         };
         let text = ctx.app.secrets.redact(&text);
         let importance = u64_arg(args, "importance").unwrap_or(3).clamp(1, 5) as u8;
+        let kind = string_arg(args, "kind").unwrap_or_else(|| "semantic".to_string());
         match ctx
             .app
             .memory
-            .add(&text, tags_arg(args), importance, "agent")
+            .add_typed(&text, tags_arg(args), importance, "agent", &kind)
         {
             Ok(entry) => ToolResult::ok(format!(
-                "Remembered {}: {}",
+                "Remembered {} ({}): {}",
                 entry.id,
+                entry.kind,
                 truncate_text(&entry.text, 300)
             )),
             Err(error) => ToolResult::fail(format!("Error: {error}")),
@@ -72,12 +75,12 @@ impl Tool for RememberTool {
 pub struct RecallTool;
 
 impl Tool for RecallTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "recall"
     }
 
-    fn description(&self) -> &'static str {
-        "Search long-term memory. Returns the most relevant entries, scored by keyword overlap, importance, and recency."
+    fn description(&self) -> &str {
+        "Search long-term memory. Returns the most relevant entries, scored by keyword overlap, importance, recency, and layer. Filter with kind to search one layer."
     }
 
     fn parameters(&self) -> Value {
@@ -85,7 +88,8 @@ impl Tool for RecallTool {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "What to look for. Empty returns recent memories."},
-                "limit": {"type": "integer", "description": "Maximum entries. Default 8."}
+                "limit": {"type": "integer", "description": "Maximum entries. Default 8."},
+                "kind": {"type": "string", "enum": ["episodic", "semantic", "procedural", "reflective", "working"], "description": "Optional layer filter."}
             },
             "additionalProperties": false
         })
@@ -94,10 +98,32 @@ impl Tool for RecallTool {
     fn run(&self, args: &Value, ctx: &ToolContext) -> ToolResult {
         let query = string_arg(args, "query").unwrap_or_default();
         let limit = u64_arg(args, "limit").unwrap_or(8).clamp(1, 30) as usize;
+        let kinds = string_arg(args, "kind").map(|kind| vec![kind]);
         let entries: Vec<_> = if query.trim().is_empty() {
-            ctx.app.memory.recent(limit).into_iter().map(|entry| (entry, 0.0)).collect()
+            let mut recent: Vec<_> = ctx
+                .app
+                .memory
+                .recent(limit.max(30))
+                .into_iter()
+                .filter(|entry| {
+                    kinds
+                        .as_ref()
+                        .map(|kinds| {
+                            kinds
+                                .iter()
+                                .any(|kind| crate::memory::normalize_kind(kind) == entry.kind)
+                        })
+                        .unwrap_or(true)
+                })
+                .take(limit)
+                .map(|entry| (entry, 0.0))
+                .collect();
+            recent.shrink_to_fit();
+            recent
         } else {
-            ctx.app.memory.recall(&query, limit)
+            ctx.app
+                .memory
+                .recall_filtered(&query, limit, kinds.as_deref())
         };
         if entries.is_empty() {
             return ToolResult::ok("No matching memories.");
@@ -111,7 +137,10 @@ impl Tool for RecallTool {
                 } else {
                     format!(" [{}]", entry.tags.join(", "))
                 };
-                format!("- {} ({}){} {}", entry.id, date, tags, entry.text)
+                format!(
+                    "- {} ({}){} {} {}",
+                    entry.id, date, entry.kind, tags, entry.text
+                )
             })
             .collect();
         ToolResult::ok(lines.join("\n"))
@@ -121,11 +150,11 @@ impl Tool for RecallTool {
 pub struct ForgetTool;
 
 impl Tool for ForgetTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "forget"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Delete a memory by id, or remove the best matches for a query."
     }
 
@@ -163,7 +192,11 @@ impl Tool for ForgetTool {
             .iter()
             .map(|entry| format!("- {} {}", entry.id, truncate_text(&entry.text, 160)))
             .collect();
-        ToolResult::ok(format!("Removed {} memories:\n{}", removed.len(), lines.join("\n")))
+        ToolResult::ok(format!(
+            "Removed {} memories:\n{}",
+            removed.len(),
+            lines.join("\n")
+        ))
     }
 }
 

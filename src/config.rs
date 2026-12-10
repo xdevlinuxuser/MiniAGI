@@ -62,8 +62,42 @@ description: Build and deploy the site to the staging bucket. Use when asked to 
 1. ...
 ```
 
-MiniAGI loads only the name and description into its prompt. Use the `skill`
-tool to read the full procedure. Create skills with the `learn` tool.
+MiniAGI loads only the name, description, version, and measured reliability into its prompt.
+Use the `skill` tool to read the full procedure, inspect archived versions, or record whether
+a run actually worked. Create skills with the `learn` tool.
+
+Overwriting a skill archives the previous body under `versions/` and increments the version.
+Outcomes are stored in `stats.json` and appended to `logs/skill_runs.jsonl`, so reliability is
+a measured number rather than a guess.
+"#;
+
+/// Custom tools the agent authored for itself. One JSON file per tool. They
+/// live in the MiniAGI home (`~/.miniagi/TOOLS` by default) so they survive
+/// sessions and are shared with every subagent.
+pub const TOOLS_README: &str = r#"# TOOLS
+
+Self-authored tools live here as one `<name>.json` file per tool. MiniAGI
+creates and manages them with the `tool` tool, e.g.:
+
+```json
+{
+  "name": "check-backup",
+  "description": "Report whether last night's backup completed.",
+  "parameters": {"type": "object", "properties": {}},
+  "command": "ls -1 \"$MINIAGI_HOME\"/backups | tail -1",
+  "mutating": false,
+  "timeout": 30
+}
+```
+
+A tool's `command` runs through `bash`. `{{argument}}` placeholders are
+shell-quoted; arguments are also available as `MINIAGI_ARG_<NAME>`, with the
+full object in `MINIAGI_ARGS`. `MINIAGI_HOME` and `MINIAGI_CWD` are set.
+
+Tools created here are available to the main agent and to subagents in the
+same run, and are reloaded automatically in future sessions. Built-in tool
+names cannot be replaced. Mark a tool `mutating: false` only when it is truly
+read-only; everything else is gated by the permission mode.
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +117,8 @@ pub struct Config {
     pub http_timeout: u64,
     pub websearch_provider: String,
     pub autonomy_steps: u32,
+    /// How long a cached world-model snapshot stays valid, in seconds.
+    pub world_ttl: u64,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -104,6 +140,7 @@ impl Default for Config {
             http_timeout: 120,
             websearch_provider: "auto".to_string(),
             autonomy_steps: 20,
+            world_ttl: 300,
             extra: HashMap::new(),
         }
     }
@@ -163,13 +200,19 @@ impl Config {
                 }
             }
             "temperature" => {
-                self.temperature = value.parse().map_err(|_| "temperature must be a number".to_string())?
+                self.temperature = value
+                    .parse()
+                    .map_err(|_| "temperature must be a number".to_string())?
             }
             "max_tokens" => {
-                self.max_tokens = value.parse().map_err(|_| "max_tokens must be an integer".to_string())?
+                self.max_tokens = value
+                    .parse()
+                    .map_err(|_| "max_tokens must be an integer".to_string())?
             }
             "max_steps" => {
-                self.max_steps = value.parse().map_err(|_| "max_steps must be an integer".to_string())?
+                self.max_steps = value
+                    .parse()
+                    .map_err(|_| "max_steps must be an integer".to_string())?
             }
             "max_context_messages" => {
                 self.max_context_messages = value
@@ -182,9 +225,13 @@ impl Config {
                 }
                 self.permission_mode = value.to_string();
             }
-            "auto_reflect" => self.auto_reflect = crate::utils::parse_bool(value, self.auto_reflect),
+            "auto_reflect" => {
+                self.auto_reflect = crate::utils::parse_bool(value, self.auto_reflect)
+            }
             "shell_timeout" => {
-                self.shell_timeout = value.parse().map_err(|_| "shell_timeout must be an integer".to_string())?
+                self.shell_timeout = value
+                    .parse()
+                    .map_err(|_| "shell_timeout must be an integer".to_string())?
             }
             "max_tool_output" => {
                 self.max_tool_output = value
@@ -192,11 +239,20 @@ impl Config {
                     .map_err(|_| "max_tool_output must be an integer".to_string())?
             }
             "http_timeout" => {
-                self.http_timeout = value.parse().map_err(|_| "http_timeout must be an integer".to_string())?
+                self.http_timeout = value
+                    .parse()
+                    .map_err(|_| "http_timeout must be an integer".to_string())?
             }
             "websearch_provider" => self.websearch_provider = value.to_string(),
             "autonomy_steps" => {
-                self.autonomy_steps = value.parse().map_err(|_| "autonomy_steps must be an integer".to_string())?
+                self.autonomy_steps = value
+                    .parse()
+                    .map_err(|_| "autonomy_steps must be an integer".to_string())?
+            }
+            "world_ttl" => {
+                self.world_ttl = value
+                    .parse()
+                    .map_err(|_| "world_ttl must be an integer".to_string())?
             }
             _ => return Err(format!("unknown config key '{key}'")),
         }
@@ -219,6 +275,7 @@ impl Config {
             "http_timeout",
             "websearch_provider",
             "autonomy_steps",
+            "world_ttl",
         ]
     }
 
@@ -243,7 +300,7 @@ pub fn resolve_home(explicit: Option<&Path>) -> PathBuf {
 /// Create the home layout. Secrets, memory, and goals are never overwritten.
 pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
     let mut changed = Vec::new();
-    for sub in ["sessions", "history", "logs", "SKILLS"] {
+    for sub in ["sessions", "history", "logs", "SKILLS", "state", "TOOLS"] {
         let path = home.join(sub);
         if !path.exists() {
             fs::create_dir_all(&path)?;
@@ -272,7 +329,8 @@ pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
 
     let config_path = home.join("config.json");
     if !config_path.exists() || force {
-        let text = serde_json::to_string_pretty(&Config::default()).unwrap_or_else(|_| "{}".to_string());
+        let text =
+            serde_json::to_string_pretty(&Config::default()).unwrap_or_else(|_| "{}".to_string());
         atomic_write(&config_path, &(text + "\n"))?;
         changed.push(config_path);
     }
@@ -281,6 +339,12 @@ pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
     if !skills_readme.exists() || force {
         atomic_write(&skills_readme, SKILLS_README)?;
         changed.push(skills_readme);
+    }
+
+    let tools_readme = home.join("TOOLS").join("README.md");
+    if !tools_readme.exists() || force {
+        atomic_write(&tools_readme, TOOLS_README)?;
+        changed.push(tools_readme);
     }
 
     for (slug, content) in DEFAULT_SKILLS {
@@ -323,9 +387,11 @@ pub fn home_paths(home: &Path) -> Vec<PathBuf> {
         "config.json",
         "memory.jsonl",
         "SKILLS",
+        "TOOLS",
         "sessions",
         "history",
         "logs",
+        "state",
     ] {
         paths.push(home.join(name));
     }

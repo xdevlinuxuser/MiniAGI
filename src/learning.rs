@@ -73,8 +73,12 @@ struct ReflectionJson {
 }
 
 fn extract_json(text: &str) -> Result<&str> {
-    let start = text.find('{').ok_or_else(|| anyhow!("model did not return JSON"))?;
-    let end = text.rfind('}').ok_or_else(|| anyhow!("model did not return JSON"))?;
+    let start = text
+        .find('{')
+        .ok_or_else(|| anyhow!("model did not return JSON"))?;
+    let end = text
+        .rfind('}')
+        .ok_or_else(|| anyhow!("model did not return JSON"))?;
     if end <= start {
         bail!("model returned malformed JSON");
     }
@@ -128,11 +132,14 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
     let data: ReflectionJson = match serde_json::from_str(extract_json(&response.text)?) {
         Ok(data) => data,
         Err(error) => {
-            let _ = log_reflection(app, &json!({
-                "ts": now_iso(),
-                "error": error.to_string(),
-                "raw": truncate(&response.text, 2000),
-            }));
+            let _ = log_reflection(
+                app,
+                &json!({
+                    "ts": now_iso(),
+                    "error": error.to_string(),
+                    "raw": truncate(&response.text, 2000),
+                }),
+            );
             return Err(anyhow!("could not parse reflection JSON: {error}"));
         }
     };
@@ -153,7 +160,13 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
         tags.push("reflection".to_string());
         if app
             .memory
-            .add(&text, tags, item.importance.clamp(1, 5), "reflection")
+            .add_typed(
+                &text,
+                tags,
+                item.importance.clamp(1, 5),
+                "reflection",
+                "semantic",
+            )
             .is_ok()
         {
             report.memories += 1;
@@ -168,7 +181,13 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
         tags.push("lesson".to_string());
         if app
             .memory
-            .add(&text, tags, item.importance.clamp(1, 5), "reflection")
+            .add_typed(
+                &text,
+                tags,
+                item.importance.clamp(1, 5),
+                "reflection",
+                "reflective",
+            )
             .is_ok()
         {
             report.lessons += 1;
@@ -194,7 +213,11 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
     for goal in data.goals.iter().take(3) {
         let text = app.secrets.redact(goal.trim());
         let text = text.trim();
-        if text.is_empty() || existing_goals.iter().any(|existing| existing == &text.to_lowercase()) {
+        if text.is_empty()
+            || existing_goals
+                .iter()
+                .any(|existing| existing == &text.to_lowercase())
+        {
             continue;
         }
         if app.goals.add(text).is_ok() {
@@ -202,13 +225,16 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
         }
     }
 
-    let _ = log_reflection(app, &json!({
-        "ts": now_iso(),
-        "memories": report.memories,
-        "lessons": report.lessons,
-        "skills": report.skills,
-        "goals": report.goals,
-    }));
+    let _ = log_reflection(
+        app,
+        &json!({
+            "ts": now_iso(),
+            "memories": report.memories,
+            "lessons": report.lessons,
+            "skills": report.skills,
+            "goals": report.goals,
+        }),
+    );
     Ok(Some(report))
 }
 
@@ -248,7 +274,8 @@ pub fn dream(app: &App) -> Result<String> {
         .collect();
     let payload = format!(
         "Recent memories:\n{}\n\nSkills:\n{}\n\nGoals:\n{}",
-        app.secrets.redact(&truncate(&memory_text.join("\n"), 16_000)),
+        app.secrets
+            .redact(&truncate(&memory_text.join("\n"), 16_000)),
         app.skills.index_text(4000),
         app.goals.prompt_block()
     );
@@ -277,7 +304,13 @@ Never include secrets. Return empty arrays when unsure.";
         tags.push("insight".to_string());
         if app
             .memory
-            .add(&text, tags, item.importance.clamp(1, 5), "dream")
+            .add_typed(
+                &text,
+                tags,
+                item.importance.clamp(1, 5),
+                "dream",
+                "reflective",
+            )
             .is_ok()
         {
             insights.push(text);
@@ -316,14 +349,22 @@ Never include secrets. Return empty arrays when unsure.";
             goals.push(text.to_string());
         }
     }
+    let consolidation = app.memory.consolidate().unwrap_or_default();
 
     let mut report = format!(
-        "Dream complete: {} insights, {} skills, {} forgotten, {} goals.",
+        "Dream complete: {} insights, {} skills, {} forgotten, {} merged duplicates, {} goals.",
         insights.len(),
         skills.len(),
         forgotten,
+        consolidation.merged,
         goals.len()
     );
+    if consolidation.merged > 0 {
+        report.push_str(&format!(
+            "\nMemory consolidated: {} → {} entries.",
+            consolidation.before, consolidation.after
+        ));
+    }
     if !insights.is_empty() {
         report.push_str("\n\nInsights:\n");
         for insight in &insights {
@@ -338,8 +379,9 @@ Never include secrets. Return empty arrays when unsure.";
     }
 
     let dreams_path = app.home.join("DREAMS.md");
-    let mut text = read_text(&dreams_path, None)
-        .unwrap_or_else(|_| "# DREAMS\n\nConsolidated insights from offline reflection.\n".to_string());
+    let mut text = read_text(&dreams_path, None).unwrap_or_else(|_| {
+        "# DREAMS\n\nConsolidated insights from offline reflection.\n".to_string()
+    });
     text.push_str(&format!("\n## {}\n\n{}\n", now_iso(), report));
     atomic_write(&dreams_path, &text)?;
     let _ = crate::utils::append_jsonl(
@@ -349,6 +391,7 @@ Never include secrets. Return empty arrays when unsure.";
             "insights": insights.len(),
             "skills": skills,
             "forgotten": forgotten,
+            "merged": consolidation.merged,
             "goals": goals,
         }),
     );

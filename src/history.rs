@@ -113,7 +113,7 @@ pub fn render(session: &Session) -> String {
         out.push_str(&format!("[{:03}] {}{}\n", index + 1, stamp, label));
         if !message.content.trim().is_empty() {
             out.push_str(message.content.trim_end());
-            out.push_str("\n");
+            out.push('\n');
         }
         for call in &message.tool_calls {
             let arguments = serde_json::to_string(&call.arguments).unwrap_or_else(|_| "{}".to_string());
@@ -161,7 +161,7 @@ pub fn list(home: &Path) -> Vec<HistoryEntry> {
             rows.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), path, meta.len()));
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     rows.into_iter()
         .map(|(modified, path, size)| HistoryEntry {
             name: path

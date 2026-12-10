@@ -7,11 +7,11 @@ use crate::tools::base::{Tool, ToolContext, ToolResult};
 pub struct TimeTool;
 
 impl Tool for TimeTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "time"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Return the current date and time in the local timezone and UTC."
     }
 

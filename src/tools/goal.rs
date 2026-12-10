@@ -9,11 +9,11 @@ fn reference_arg(args: &Value) -> Option<String> {
 pub struct GoalTool;
 
 impl Tool for GoalTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "goal"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Read or update GOALS.md. Autopilot picks the first open goal. Mark goals done as you complete them."
     }
 

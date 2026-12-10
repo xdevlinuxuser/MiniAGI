@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(find("kilo-code").unwrap().id, "kilocode");
         assert_eq!(find("opencode-zen").unwrap().id, "opencode-zen");
         assert_eq!(find("qwen").unwrap().id, "alibaba");
-        assert_eq!(find("gemini-antigravity").is_none(), true);
+        assert!(find("gemini-antigravity").is_none());
         assert_eq!(find("antigravity").unwrap().id, "gemini");
         assert_eq!(find("OLLAMA").unwrap().id, "ollama");
     }

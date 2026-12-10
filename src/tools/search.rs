@@ -12,11 +12,11 @@ use crate::utils::{is_probably_binary, read_text, relpath, resolve_path, truncat
 pub struct GlobTool;
 
 impl Tool for GlobTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "glob"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Find files by glob pattern (for example '**/*.rs'). Results are sorted by modification time, newest first."
     }
 
@@ -65,7 +65,7 @@ impl Tool for GlobTool {
                 .unwrap_or(0);
             matches.push((entry, modified));
         }
-        matches.sort_by(|a, b| b.1.cmp(&a.1));
+        matches.sort_by_key(|a| std::cmp::Reverse(a.1));
         if matches.is_empty() {
             return ToolResult::ok(format!("No files matched '{}' under {}", pattern, base.display()));
         }
@@ -106,11 +106,11 @@ fn skip_dir(name: &str) -> bool {
 }
 
 impl Tool for GrepTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "grep"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Search file contents with a regular expression or literal string. Skips binary files, huge files, and common build directories."
     }
 

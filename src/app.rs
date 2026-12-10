@@ -6,10 +6,12 @@ use crate::goals::GoalsStore;
 use crate::llm::Provider;
 use crate::memory::MemoryStore;
 use crate::permissions::PermissionManager;
+use crate::plan::PlanStore;
 use crate::secrets::Secrets;
 use crate::session::SessionStore;
 use crate::skills::SkillStore;
 use crate::tools::ToolRegistry;
+use crate::world::WorldModel;
 
 pub struct App {
     pub home: PathBuf,
@@ -23,6 +25,8 @@ pub struct App {
     pub provider: Arc<dyn Provider>,
     pub tools: ToolRegistry,
     pub sessions: SessionStore,
+    pub world: Arc<WorldModel>,
+    pub plans: Arc<PlanStore>,
 }
 
 impl App {
@@ -40,6 +44,8 @@ impl App {
         tools: ToolRegistry,
         sessions: SessionStore,
     ) -> Self {
+        let world = Arc::new(WorldModel::new(&home));
+        let plans = Arc::new(PlanStore::new(&home));
         Self {
             home,
             cwd: Mutex::new(cwd),
@@ -52,6 +58,8 @@ impl App {
             provider,
             tools,
             sessions,
+            world,
+            plans,
         }
     }
 

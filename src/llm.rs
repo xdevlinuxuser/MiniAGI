@@ -1585,7 +1585,7 @@ mod tests {
             vec![ImageAttachment::new("image/png", "AAAA", "pixel.png")],
         );
 
-        let openai = OpenAiCompatibleProvider::convert_messages(&[message.clone()]);
+        let openai = OpenAiCompatibleProvider::convert_messages(std::slice::from_ref(&message));
         assert_eq!(openai[0]["role"], "tool");
         assert_eq!(openai[1]["role"], "user");
         assert_eq!(openai[1]["content"][1]["type"], "image_url");
@@ -1594,7 +1594,7 @@ mod tests {
             .unwrap()
             .starts_with("data:image/png;base64,"));
 
-        let anthropic = AnthropicProvider::convert_messages(&[message.clone()]);
+        let anthropic = AnthropicProvider::convert_messages(std::slice::from_ref(&message));
         assert_eq!(anthropic[0]["role"], "user");
         assert_eq!(
             anthropic[0]["content"][0]["content"][1]["type"],
@@ -1612,7 +1612,7 @@ mod tests {
             "what is this?",
             vec![ImageAttachment::new("image/jpeg", "BBBB", "photo.jpg")],
         );
-        let openai = OpenAiCompatibleProvider::convert_messages(&[message.clone()]);
+        let openai = OpenAiCompatibleProvider::convert_messages(std::slice::from_ref(&message));
         assert_eq!(openai[0]["content"][0]["text"], "what is this?");
         assert_eq!(openai[0]["content"][1]["type"], "image_url");
 

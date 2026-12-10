@@ -18,8 +18,15 @@ use crate::utils::{json_preview, truncate};
 #[derive(Debug, Clone, Serialize)]
 pub enum Event {
     Assistant(String),
-    ToolStart { name: String, args: String },
-    ToolEnd { name: String, ok: bool, output: String },
+    ToolStart {
+        name: String,
+        args: String,
+    },
+    ToolEnd {
+        name: String,
+        ok: bool,
+        output: String,
+    },
     Usage(Usage),
     Step(u32),
     Warning(String),
@@ -135,15 +142,19 @@ impl Agent {
             .push(Message::user(input))
             .context("failed to save user message")?;
         self.check_cancel()?;
-        let schemas = self.app.tools.schemas();
         let mut final_text = String::new();
         let mut finished = false;
         let mut had_tool_calls = false;
+        let mut failure_streak = 0u32;
+        let mut last_failure: Option<String> = None;
 
         for step in 1..=self.max_steps {
             self.check_cancel()?;
             self.emit(Event::Step(step));
             self.compact();
+            // Re-read schemas each step so a tool created earlier in this run
+            // (including by a subagent sharing the registry) is callable now.
+            let schemas = self.app.tools.schemas();
             let system = build_system_prompt(
                 &self.app,
                 &self.session.messages,
@@ -201,27 +212,49 @@ impl Agent {
                         .context("failed to save cancelled tool result")?;
                     continue;
                 }
-                let preview = self
-                    .app
-                    .secrets
-                    .redact(&json_preview(&call.arguments, 400));
+                let preview = self.app.secrets.redact(&json_preview(&call.arguments, 400));
                 self.emit(Event::ToolStart {
                     name: call.name.clone(),
                     args: preview,
                 });
                 let result = self.execute_tool(call);
-                let output = self
-                    .app
-                    .secrets
-                    .redact(&result.output);
-                let output = truncate(&output, self.app.config.max_tool_output);
+                let output = self.app.secrets.redact(&result.output);
+                let mut output = truncate(&output, self.app.config.max_tool_output);
+                if result.ok {
+                    failure_streak = 0;
+                    last_failure = None;
+                } else {
+                    let signature = format!("{}:{}", call.name, truncate(&result.output, 160));
+                    if last_failure.as_deref() == Some(signature.as_str()) {
+                        failure_streak = failure_streak.saturating_add(1);
+                    } else {
+                        failure_streak = 1;
+                    }
+                    last_failure = Some(signature);
+                    if failure_streak >= 2 {
+                        // Self-debugging: repeated identical failures mean the
+                        // current approach is wrong, not that a retry will work.
+                        output.push_str(
+                            "\n\n[self-check] This call failed the same way more than once. \
+Do not retry it unchanged: read the error carefully, verify the premise with another tool, \
+and try a different approach.",
+                        );
+                        self.emit(Event::Warning(
+                            "repeated tool failure: prompting a change of approach".to_string(),
+                        ));
+                    }
+                }
                 self.emit(Event::ToolEnd {
                     name: call.name.clone(),
                     ok: result.ok,
                     output: truncate(&output, 800),
                 });
                 self.session
-                    .push(Message::tool_with_images(call, &output, result.images.clone()))
+                    .push(Message::tool_with_images(
+                        call,
+                        &output,
+                        result.images.clone(),
+                    ))
                     .context("failed to save tool result")?;
             }
             self.sync_todos();
@@ -294,10 +327,10 @@ impl Agent {
         let Some(tool) = self.app.tools.get(&call.name) else {
             return ToolResult::fail(format!("Error: unknown tool '{}'.", call.name));
         };
-        let (allowed, reason) = self
-            .app
-            .permissions
-            .check(&call.name, &call.arguments, tool.mutating());
+        let (allowed, reason) =
+            self.app
+                .permissions
+                .check(&call.name, &call.arguments, tool.mutating());
         if !allowed {
             return ToolResult::fail(format!("Permission denied: {reason}"));
         }

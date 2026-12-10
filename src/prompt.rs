@@ -9,8 +9,8 @@ pub fn build_system_prompt(
     context_summary: &str,
     depth: usize,
 ) -> String {
-    let soul = read_text(&app.home.join("SOUL.md"), None)
-        .unwrap_or_else(|_| SOUL_TEMPLATE.to_string());
+    let soul =
+        read_text(&app.home.join("SOUL.md"), None).unwrap_or_else(|_| SOUL_TEMPLATE.to_string());
     let agents = read_text(&app.home.join("AGENTS.md"), None)
         .unwrap_or_else(|_| AGENTS_TEMPLATE.to_string());
     let query = messages
@@ -22,11 +22,20 @@ pub fn build_system_prompt(
     let memory = app.memory.prompt_block(&query, 18, 6000);
     let skills = app.skills.index_text(5000);
     let goals = app.goals.prompt_block();
+    let cwd = app.cwd();
+    let world = app.world.ensure_fresh(&cwd, app.config.world_ttl);
+    let world_block = world.prompt_block(3200);
+    let plans = app.plans.prompt_block(2000);
+    let capabilities = crate::capabilities::assess(app).prompt_block(1600);
     let credentials = app.secrets.names();
     let credential_line = if credentials.is_empty() {
         "none configured".to_string()
     } else {
-        credentials.into_iter().take(20).collect::<Vec<_>>().join(", ")
+        credentials
+            .into_iter()
+            .take(20)
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
     let now = chrono::Local::now();
@@ -34,17 +43,14 @@ pub fn build_system_prompt(
     let host = std::env::var("HOSTNAME")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| read_text(&std::path::Path::new("/etc/hostname"), Some(4096)).ok())
+        .or_else(|| read_text(std::path::Path::new("/etc/hostname"), Some(4096)).ok())
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "unknown".to_string());
     let context_summary = if context_summary.trim().is_empty() {
         String::new()
     } else {
-        format!(
-            "\n# EARLIER CONTEXT SUMMARY\n{}\n",
-            context_summary.trim()
-        )
+        format!("\n# EARLIER CONTEXT SUMMARY\n{}\n", context_summary.trim())
     };
 
     let mut prompt = format!(
@@ -63,15 +69,21 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 - Permission mode: {mode}\n\
 - Credential names available (values are never shown to you): {credentials}\n\n\
 # OPEN GOALS\n{goals}\n\
+# ACTIVE PLANS\n{plans}\n\
 {context_summary}\n\
+# WORLD MODEL (live environment)\n{world}\n\n\
+# CAPABILITIES ON THIS MACHINE\n{capabilities}\n\n\
 # LONG-TERM MEMORY\n{memory}\n\n\
 # AVAILABLE SKILLS\n{skills}\n\n\
 # HOW TO ACT\n\
 - Inspect before assuming. Use read/list/glob/grep instead of guessing about files.\n\
 - The date and time above are current as of this turn. For anything time-sensitive (today, now, schedules, recent news), confirm with the time tool or the web tools instead of trusting memory.\n\
 - Use bash for real work, but state destructive plans first and back up when practical.\n\
-- For multi-step work, plan with the todo tool and keep it current.\n\
-- Verify changes by running tests or reading the result.\n\
+- For multi-step work, plan with the todo tool and keep it current. For work that spans turns or restarts, use the plan tool so progress is durable.\n\
+- To defer work that should happen later (a deploy to check, a retry, a reminder to yourself), use the schedule tool. `miniagi watch` runs due triggers in a fresh session; do not busy-wait or sleep in a loop instead.\n\
+- The world model below is captured from this machine. Refresh it with the world tool when the environment may have changed, and use it to reason about consequences before you act.\n\
+- Check the capability block before promising a task. If something is unavailable, say so and offer the closest thing that is.\n\
+- Verify changes by running tests or reading the result. If something fails, inspect the error, fix the cause, and record the lesson with learn.\n\
 - When you learn something durable, use remember. When you solve a repeatable task, use learn to save a skill.\n\
 - Never print or transmit values from SECRETS.md. They are redacted automatically.\n\
 - Do not modify SOUL.md or AGENTS.md without asking the user.\n\
@@ -93,6 +105,9 @@ Be direct, verify claims with tools, and finish the task.\n\n\
         mode = app.permission_mode(),
         credentials = credential_line,
         goals = goals,
+        plans = plans,
+        world = world_block,
+        capabilities = capabilities,
         memory = memory,
         skills = skills,
     );

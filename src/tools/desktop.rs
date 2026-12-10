@@ -73,11 +73,11 @@ fn screenshot_command(path: &str) -> Option<(&'static str, Vec<String>)> {
 pub struct ScreenshotTool;
 
 impl Tool for ScreenshotTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "screenshot"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Capture the screen and attach it as an image you can see. Optionally pass a file path to save it somewhere specific. Linux needs grim (Wayland), scrot, gnome-screenshot, spectacle, or ImageMagick; macOS uses screencapture."
     }
 
@@ -190,11 +190,11 @@ fn button_code(name: &str) -> Option<&'static str> {
 pub struct ComputerTool;
 
 impl Tool for ComputerTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "computer"
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         "Control the real mouse and keyboard. Actions: move (x,y), click (button), double_click, right_click, scroll (direction, amount), type (text), key (combo such as ctrl+l). Linux uses xdotool on X11 or ydotool on Wayland."
     }
 

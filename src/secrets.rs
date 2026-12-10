@@ -110,7 +110,7 @@ impl Secrets {
                 pairs.push((value, key));
             }
         }
-        pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         let mut out = text.to_string();
         for (value, key) in pairs {
             if out.contains(&value) {
