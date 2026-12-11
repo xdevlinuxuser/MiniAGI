@@ -4,6 +4,7 @@ pub mod auth;
 pub mod capabilities;
 pub mod cli;
 pub mod config;
+pub mod connectors;
 pub mod evaluate;
 pub mod goals;
 pub mod history;

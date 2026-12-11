@@ -59,16 +59,27 @@ impl Secrets {
         }
     }
 
+    /// A redacted placeholder injected by the host (e.g. `[REDACTED:GEMINI_API_KEY]`).
+    fn is_redacted(value: &str) -> bool {
+        let starts = value.starts_with("[REDACTED:");
+        let ends = value.ends_with(']');
+        starts && ends
+    }
+
     pub fn get(&self, key: &str) -> Option<String> {
-        if let Ok(value) = std::env::var(key) {
+        // Secrets file values take priority so stored credentials are deterministic
+        // and not shadowed by redacted host environment variables.
+        if let Some(value) = self.values.get(key) {
             if !value.is_empty() {
+                return Some(value.clone());
+            }
+        }
+        if let Ok(value) = std::env::var(key) {
+            if !value.is_empty() && !Self::is_redacted(&value) {
                 return Some(value);
             }
         }
-        self.values
-            .get(key)
-            .cloned()
-            .filter(|value| !value.is_empty())
+        None
     }
 
     pub fn has(&self, key: &str) -> bool {

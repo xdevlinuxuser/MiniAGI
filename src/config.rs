@@ -315,7 +315,14 @@ pub fn resolve_home(explicit: Option<&Path>) -> PathBuf {
 pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
     let mut changed = Vec::new();
     for sub in [
-        "sessions", "history", "logs", "SKILLS", "state", "TOOLS", "LESSONS",
+        "sessions",
+        "history",
+        "logs",
+        "SKILLS",
+        "state",
+        "TOOLS",
+        "LESSONS",
+        "CONNECTORS",
     ] {
         let path = home.join(sub);
         if !path.exists() {
@@ -369,6 +376,12 @@ pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
         changed.push(lessons_readme);
     }
 
+    let connectors_readme = home.join("CONNECTORS").join("README.md");
+    if !connectors_readme.exists() || force {
+        atomic_write(&connectors_readme, crate::connectors::CONNECTORS_README)?;
+        changed.push(connectors_readme);
+    }
+
     for (slug, content) in DEFAULT_SKILLS {
         let directory = home.join("SKILLS").join(slug);
         if !directory.exists() {
@@ -411,6 +424,7 @@ pub fn home_paths(home: &Path) -> Vec<PathBuf> {
         "SKILLS",
         "TOOLS",
         "LESSONS",
+        "CONNECTORS",
         "sessions",
         "history",
         "logs",

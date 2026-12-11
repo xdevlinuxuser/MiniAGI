@@ -13,6 +13,7 @@ use crate::agent::Agent;
 use crate::app::App;
 use crate::capabilities;
 use crate::config::{ensure_home, resolve_home, Config};
+use crate::connectors::{self, Connector, ConnectorKind, ConnectorStore};
 use crate::evaluate;
 use crate::goals::{Goal, GoalsStore};
 use crate::history;
@@ -147,6 +148,11 @@ enum Command {
     Skills {
         #[command(subcommand)]
         action: SkillsAction,
+    },
+    /// Connect services such as WhatsApp, Telegram, Slack, Discord, or a webhook.
+    Connectors {
+        #[command(subcommand)]
+        action: ConnectorsAction,
     },
     /// Inspect or edit GOALS.md.
     Goals {
@@ -384,6 +390,56 @@ enum SkillsAction {
 }
 
 #[derive(Subcommand, Debug)]
+enum ConnectorsAction {
+    /// List configured connectors and whether their credentials are present.
+    List,
+    /// Show one connector definition.
+    Show { name: String },
+    /// Add or update a connector. Credentials stay in SECRETS.md.
+    Add {
+        /// Unique connector name, for example personal or team.
+        name: String,
+        /// Service kind: whatsapp, telegram, slack, discord, or webhook.
+        #[arg(long)]
+        kind: String,
+        /// Recipient, chat id, channel, or webhook URL depending on the kind.
+        #[arg(long)]
+        target: Option<String>,
+        /// Name of the key in SECRETS.md that holds the token or webhook URL.
+        #[arg(long)]
+        secret: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        /// Extra setting as key=value (repeatable), for example --set phone_number_id=123.
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        settings: Vec<String>,
+        /// Save the connector disabled.
+        #[arg(long)]
+        disabled: bool,
+    },
+    /// Enable a connector.
+    Enable { name: String },
+    /// Disable a connector without deleting it.
+    Disable { name: String },
+    /// Delete a connector definition. Credentials in SECRETS.md are untouched.
+    Remove { name: String },
+    /// Check credentials and reachability without sending a message.
+    Test { name: String },
+    /// Send a message through a connector.
+    Send {
+        name: String,
+        #[arg(required = true, num_args = 1..)]
+        message: Vec<String>,
+    },
+    /// Show recent incoming messages (Telegram and Slack).
+    Inbox {
+        name: String,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum GoalsAction {
     List,
     Add {
@@ -545,6 +601,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Memory { action }) => cmd_memory(&options, action),
         Some(Command::Lessons { action }) => cmd_lessons(&options, action),
         Some(Command::Skills { action }) => cmd_skills(&options, action),
+        Some(Command::Connectors { action }) => cmd_connectors(&options, action),
         Some(Command::Update {
             check,
             force,
@@ -1209,6 +1266,9 @@ fn handle_slash(
                 }
             }
         }
+        "/connectors" | "/connector" => {
+            handle_connectors_slash(rest, app, ui)?;
+        }
         "/lessons" | "/lesson" => {
             if rest.is_empty() {
                 let lessons = app.lessons.list();
@@ -1343,6 +1403,91 @@ fn handle_slash(
         other => ui.warn(&format!("unknown command '{other}'. Try /help.")),
     }
     Ok(true)
+}
+
+fn handle_connectors_slash(rest: &str, app: &Arc<App>, ui: &UI) -> Result<()> {
+    let store = ConnectorStore::new(&app.home);
+    let timeout = app.config.http_timeout.max(5);
+    let mut parts = rest.split_whitespace();
+    let action = parts.next().unwrap_or("list");
+
+    if action == "list" {
+        let connectors = store.load()?;
+        if connectors.is_empty() {
+            ui.info("No connectors configured. Run `miniagi connectors add` in a terminal.");
+            return Ok(());
+        }
+        for connector in connectors {
+            println!("- {}", connector.summary(&app.secrets));
+        }
+        return Ok(());
+    }
+
+    let Some(name) = parts.next() else {
+        ui.warn("usage: /connectors [list|show|test|enable|disable|send|inbox] <name> [text]");
+        return Ok(());
+    };
+
+    match action {
+        "show" => match store.get(name)? {
+            Some(connector) => {
+                println!("{}", connector.summary(&app.secrets));
+                println!();
+                println!("{}", serde_json::to_string_pretty(&connector)?);
+            }
+            None => ui.warn(&format!("connector '{name}' not found")),
+        },
+        "enable" | "disable" => {
+            let enabled = action == "enable";
+            if store.set_enabled(name, enabled)? {
+                ui.success(&format!("connector '{name}' {}", if enabled { "enabled" } else { "disabled" }));
+            } else {
+                ui.warn(&format!("connector '{name}' not found"));
+            }
+        }
+        "test" => match store.get(name)? {
+            Some(connector) => match connectors::test(&connector, &app.secrets, timeout) {
+                Ok(result) => ui.success(&result),
+                Err(error) => ui.warn(&format!("{error:#}")),
+            },
+            None => ui.warn(&format!("connector '{name}' not found")),
+        },
+        "send" => {
+            let message = parts.collect::<Vec<_>>().join(" ");
+            if message.trim().is_empty() {
+                ui.warn("usage: /connectors send <name> <message>");
+                return Ok(());
+            }
+            match store.get(name)? {
+                Some(connector) => {
+                    match connectors::send(&connector, &app.secrets, &message, timeout) {
+                        Ok(result) => ui.success(&result),
+                        Err(error) => ui.warn(&format!("{error:#}")),
+                    }
+                }
+                None => ui.warn(&format!("connector '{name}' not found")),
+            }
+        }
+        "inbox" => {
+            let limit = parts
+                .next()
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(10);
+            match store.get(name)? {
+                Some(connector) => {
+                    match connectors::inbox(&connector, &app.secrets, limit, timeout) {
+                        Ok(result) => println!("{result}"),
+                        Err(error) => ui.warn(&format!("{error:#}")),
+                    }
+                }
+                None => ui.warn(&format!("connector '{name}' not found")),
+            }
+        }
+        other => ui.warn(&format!(
+            "unknown /connectors action '{other}'. Try list, show, test, send, inbox, enable, or disable."
+        )),
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------- run
@@ -2135,6 +2280,169 @@ fn cmd_skills(options: &Options, action: SkillsAction) -> Result<()> {
             println!("Installed skill '{}' at {}", remote.slug, path.display());
             if !remote.description.is_empty() {
                 println!("{}", remote.description);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cmd_connectors(options: &Options, action: ConnectorsAction) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let ui = UI::new(true);
+    let store = ConnectorStore::new(&options.home);
+    let secrets = Secrets::load(&options.home.join("SECRETS.md"));
+    let timeout = Config::load(&options.home).http_timeout.max(5);
+
+    match action {
+        ConnectorsAction::List => {
+            let connectors = store.load()?;
+            if connectors.is_empty() {
+                println!(
+                    "No connectors yet. Add one with:\n  miniagi connectors add personal --kind telegram --target <chat-id> --secret TELEGRAM_BOT_TOKEN"
+                );
+                return Ok(());
+            }
+            println!(
+                "{} connector(s) in {}",
+                connectors.len(),
+                store.path().display()
+            );
+            for connector in connectors {
+                let marker = if connector.enabled {
+                    ui.green("✓")
+                } else {
+                    ui.dim("·")
+                };
+                let credential_ok =
+                    connector.secret.trim().is_empty() || connector.credential_configured(&secrets);
+                if !credential_ok {
+                    println!("  {} {}", marker, ui.yellow(&connector.summary(&secrets)));
+                } else {
+                    println!("  {} {}", marker, connector.summary(&secrets));
+                }
+            }
+            println!();
+            println!(
+                "{}",
+                ui.dim(
+                    "Use `miniagi connectors test|send|inbox <name>` or the connector tool. Credentials stay in SECRETS.md."
+                )
+            );
+        }
+        ConnectorsAction::Show { name } => {
+            let connector = store
+                .get(&name)?
+                .ok_or_else(|| anyhow::anyhow!("connector '{name}' not found"))?;
+            println!("{}", connector.summary(&secrets));
+            println!();
+            println!("{}", serde_json::to_string_pretty(&connector)?);
+        }
+        ConnectorsAction::Add {
+            name,
+            kind,
+            target,
+            secret,
+            description,
+            settings,
+            disabled,
+        } => {
+            let kind = ConnectorKind::parse(&kind).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown connector kind '{kind}'; use whatsapp, telegram, slack, discord, or webhook"
+                )
+            })?;
+            let name = connectors::normalize_name(&name);
+            let mut connector = Connector::new(&name, kind);
+            connector.target = target.unwrap_or_default();
+            connector.secret = secret.unwrap_or_default();
+            connector.description = description.unwrap_or_default();
+            connector.enabled = !disabled;
+            for setting in settings {
+                let Some((key, value)) = setting.split_once('=') else {
+                    bail!("setting '{setting}' must be key=value");
+                };
+                let key = key.trim();
+                if key.is_empty() {
+                    bail!("setting key cannot be empty");
+                }
+                connector
+                    .settings
+                    .insert(key.to_string(), value.trim().to_string());
+            }
+            connector.validate()?;
+            store.upsert(connector.clone())?;
+            ui.success(&format!(
+                "saved connector '{}' ({}) at {}",
+                connector.name,
+                connector.kind.label(),
+                store.path().display()
+            ));
+            if !connector.secret.trim().is_empty() && !secrets.has(connector.secret.trim()) {
+                println!(
+                    "Next: add {} to {}",
+                    ui.bold(&connector.secret),
+                    options.home.join("SECRETS.md").display()
+                );
+                println!(
+                    "{}",
+                    ui.dim("The connector file stores only the credential name, never the value.")
+                );
+            }
+            if !connector.enabled {
+                ui.info("Connector is disabled; enable it with `miniagi connectors enable`.");
+            }
+        }
+        ConnectorsAction::Enable { name } => {
+            if store.set_enabled(&name, true)? {
+                ui.success(&format!("enabled connector '{name}'"));
+            } else {
+                bail!("connector '{name}' not found");
+            }
+        }
+        ConnectorsAction::Disable { name } => {
+            if store.set_enabled(&name, false)? {
+                ui.success(&format!("disabled connector '{name}'"));
+            } else {
+                bail!("connector '{name}' not found");
+            }
+        }
+        ConnectorsAction::Remove { name } => {
+            if store.remove(&name)? {
+                ui.success(&format!("removed connector '{name}'"));
+                println!(
+                    "{}",
+                    ui.dim("Credentials in SECRETS.md were left untouched.")
+                );
+            } else {
+                bail!("connector '{name}' not found");
+            }
+        }
+        ConnectorsAction::Test { name } => {
+            let connector = store
+                .get(&name)?
+                .ok_or_else(|| anyhow::anyhow!("connector '{name}' not found"))?;
+            match connectors::test(&connector, &secrets, timeout) {
+                Ok(result) => ui.success(&result),
+                Err(error) => bail!("{error:#}"),
+            }
+        }
+        ConnectorsAction::Send { name, message } => {
+            let connector = store
+                .get(&name)?
+                .ok_or_else(|| anyhow::anyhow!("connector '{name}' not found"))?;
+            let message = message.join(" ");
+            match connectors::send(&connector, &secrets, &message, timeout) {
+                Ok(result) => ui.success(&result),
+                Err(error) => bail!("{error:#}"),
+            }
+        }
+        ConnectorsAction::Inbox { name, limit } => {
+            let connector = store
+                .get(&name)?
+                .ok_or_else(|| anyhow::anyhow!("connector '{name}' not found"))?;
+            match connectors::inbox(&connector, &secrets, limit, timeout) {
+                Ok(result) => println!("{result}"),
+                Err(error) => bail!("{error:#}"),
             }
         }
     }

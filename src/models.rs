@@ -65,11 +65,55 @@ pub fn fallback(def: &ProviderDef) -> Vec<String> {
     models
 }
 
+/// Maker/model families that cannot serve a chat completion with tools.
+/// Providers such as Groq list speech-to-text, TTS, guard, and embedding
+/// models on the same `/models` endpoint, so they must not appear in the
+/// chat model picker.
+const NON_CHAT_MARKERS: &[&str] = &[
+    "whisper",
+    "prompt-guard",
+    "orpheus",
+    "playai",
+    "playht",
+    "tts",
+    "text-to-speech",
+    "text-embedding",
+    "embedding",
+    "rerank",
+    "moderation",
+    "dall-e",
+    "gpt-image",
+    "stable-diffusion",
+    "sdxl",
+    "flux-",
+    "transcribe",
+];
+
+pub fn is_chat_model(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    !NON_CHAT_MARKERS.iter().any(|marker| id.contains(marker))
+}
+
+/// Drop non-chat models while keeping the original list if a provider uses
+/// names we do not recognize; an empty picker is worse than an odd entry.
+pub fn filter_chat(models: &[String]) -> Vec<String> {
+    let kept: Vec<String> = models
+        .iter()
+        .filter(|model| is_chat_model(model))
+        .cloned()
+        .collect();
+    if kept.is_empty() {
+        models.to_vec()
+    } else {
+        kept
+    }
+}
+
 /// Cached models if present, otherwise the static fallback.
 pub fn list(home: &Path, def: &ProviderDef) -> Vec<String> {
     let cache = ModelCache::load(home);
     match cache.get(def.id) {
-        Some(models) if !models.is_empty() => models.clone(),
+        Some(models) if !models.is_empty() => filter_chat(models),
         _ => fallback(def),
     }
 }
@@ -111,7 +155,7 @@ pub fn sync(
     };
 
     let models = match fetched {
-        Ok(models) if !models.is_empty() => models,
+        Ok(models) if !models.is_empty() => filter_chat(&models),
         Ok(_) => fallback(def),
         Err(error) => {
             let models = fallback(def);
@@ -350,6 +394,28 @@ fn push_model(models: &mut Vec<String>, id: &str) {
 pub fn preferred(models: &[String], def: &ProviderDef) -> Option<String> {
     if !def.default_model.is_empty() && models.iter().any(|model| model == def.default_model) {
         return Some(def.default_model.to_string());
+    }
+    // The catalog default may be unavailable on this account. Prefer a
+    // generally capable chat family instead of blindly taking list order.
+    const HINTS: &[&str] = &[
+        "gpt-oss-20b",
+        "gpt-oss-120b",
+        "llama-3.3-70b",
+        "llama-3.1-8b",
+        "qwen",
+        "deepseek",
+        "mistral",
+        "command",
+        "gemma",
+        "llama",
+    ];
+    for hint in HINTS {
+        if let Some(model) = models
+            .iter()
+            .find(|model| model.to_ascii_lowercase().contains(hint))
+        {
+            return Some(model.clone());
+        }
     }
     models.first().cloned()
 }

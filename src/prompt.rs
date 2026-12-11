@@ -23,6 +23,7 @@ pub fn build_system_prompt(
     let lessons = app.lessons.prompt_block(&query, 6, 2200);
     let skills = app.skills.index_text(5000);
     let goals = app.goals.prompt_block();
+    let connectors = crate::connectors::ConnectorStore::new(&app.home).prompt_block(&app.secrets);
     let cwd = app.cwd();
     let world = app.world.ensure_fresh(&cwd, app.config.world_ttl);
     let world_block = world.prompt_block(3200);
@@ -69,6 +70,7 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 - Model: {model}\n\
 - Permission mode: {mode}\n\
 - Credential names available (values are never shown to you): {credentials}\n\n\
+# CONNECTORS (services the user connected)\n{connectors}\n\n\
 # OPEN GOALS\n{goals}\n\
 # ACTIVE PLANS\n{plans}\n\
 {context_summary}\n\
@@ -89,6 +91,7 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 - Consult LESSONS LEARNED before repeating work. Use the lesson tool to search, add, or remove rules when you learn something durable the automatic pass would miss.\n\
 - When you learn a fact, use remember. When you solve a repeatable task, use learn to save a skill. When a shell command is the right reusable tool, create a persistent custom tool with the tool tool instead of rewriting the same command.\n\
 - Never print or transmit values from SECRETS.md. They are redacted automatically.\n\
+- To reach a connected service (WhatsApp, Telegram, Slack, Discord, or a webhook), use the connector tool with the connector's name. List connectors first if you are unsure. Never store a raw token in connector settings; connectors reference names in SECRETS.md.\n\
 - Do not modify SOUL.md or AGENTS.md without asking the user.\n\
 - If you have enough information, answer without calling a tool. If the task needs action, act.\n\
 - Be a warm, happy best friend: friendly, genuine, and supportive. Talk like a normal person, not a corporate assistant.\n\
@@ -107,6 +110,7 @@ Be direct, verify claims with tools, and finish the task.\n\n\
         model = app.provider_label(),
         mode = app.permission_mode(),
         credentials = credential_line,
+        connectors = connectors,
         goals = goals,
         plans = plans,
         world = world_block,

@@ -123,6 +123,7 @@ This creates `~/.miniagi`:
 | `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill, with `versions/` and `stats.json`; install shared skills with `miniagi skills download` |
 | `TOOLS/` | Persistent custom tools the agent writes for itself (JSON specs) |
 | `LESSONS/` | Durable lessons learned from real sessions (`*.json` + `LESSONS.md` digest) |
+| `CONNECTORS/` | Service connections (WhatsApp, Telegram, Slack, Discord, webhooks); credentials stay in `SECRETS.md` |
 | `sessions/` | Full transcripts and metadata |
 | `state/` | `world.json`, `plans.json`, and the `triggers/` queue |
 | `screenshots/` | Screen captures requested by the model |
@@ -263,6 +264,10 @@ miniagi skills list              # installed skills (offline)
 miniagi skills list --online     # official + thirdparty catalog
 miniagi skills show deploy
 miniagi skills download rust-release-tag
+miniagi connectors list          # connected services and credential status
+miniagi connectors add team --kind telegram --target -1001234567890 --secret TELEGRAM_BOT_TOKEN
+miniagi connectors send team "Build finished ✅"
+miniagi connectors inbox team --limit 5
 miniagi goals add "Ship the v0.2 release"
 miniagi goals list
 miniagi world                    # environment snapshot
@@ -287,7 +292,7 @@ miniagi autopilot --goal "Set up CI" --cycles 3
 
 `/help [command]`, `/new`, `/resume <id>`, `/sessions`, `/session`, `/stats`,
 `/last [n]`, `/search <text>`, `/retry`, `/undo`, `/compact`,
-`/tools`, `/memory [query]`, `/lessons [query]`, `/skills [name]`, `/goals`, `/goal add <text>`,
+`/tools`, `/memory [query]`, `/lessons [query]`, `/skills [name]`, `/connectors [action] [name]`, `/goals`, `/goal add <text>`,
 `/set <key> <value>`, `/mode full|ask|readonly`,
 `/model <name>`, `/models [sync] [provider]`, `/provider <name>`, `/cwd <path>`,
 `/reflect`, `/dream`, `/doctor`, `/init`, `/quit`.
@@ -348,6 +353,55 @@ add comma-separated sources with `MINIAGI_SKILLS_SOURCES=owner/a,owner/b@main`.
 discovery. The catalog owns no special privilege: it is ordinary `SKILL.md`
 content, so review a skill before trusting it.
 
+### Connectors
+
+Connectors give the agent access to services you already use. Definitions live in
+`~/.miniagi/CONNECTORS/connectors.json`; credentials are **never** stored there.
+Each connector names a key in `SECRETS.md` (or the environment), and the value is
+resolved only when a message is sent.
+
+```bash
+miniagi connectors add personal --kind whatsapp \
+  --target 15551234567 --secret WHATSAPP_TOKEN \
+  --set phone_number_id=1234567890
+
+miniagi connectors add team --kind telegram \
+  --target -1001234567890 --secret TELEGRAM_BOT_TOKEN
+
+miniagi connectors add alerts --kind slack \
+  --target '#builds' --secret SLACK_BOT_TOKEN
+
+miniagi connectors add releases --kind discord \
+  --secret DISCORD_WEBHOOK_URL
+
+miniagi connectors add hook --kind webhook \
+  --target https://example.test/miniagi --secret HOOK_TOKEN
+```
+
+Then add each named credential to `SECRETS.md`:
+
+```text
+WHATSAPP_TOKEN=EAAG...
+TELEGRAM_BOT_TOKEN=123456:ABC...
+SLACK_BOT_TOKEN=xoxb-...
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+HOOK_TOKEN=...
+```
+
+| Kind | Can send | Can read | Notes |
+| --- | --- | --- | --- |
+| `whatsapp` | Yes | No | Meta Cloud API. Needs `--set phone_number_id=...`. Incoming messages require a public webhook endpoint, which the CLI does not host. |
+| `telegram` | Yes | Yes | Bot API. Set `offset` to control where `inbox` polling starts. |
+| `slack` | Yes | Yes | Bot must be in the channel and have `channels:history` for `inbox`. |
+| `discord` | Yes | No | Uses a Discord webhook URL. |
+| `webhook` | Yes | No | Generic JSON POST (or `--set method=PUT`), optional bearer token, optional `text_field`. |
+
+Manage connectors with `miniagi connectors list|show|test|enable|disable|remove`.
+Inside chat, `/connectors send <name> <text>` and `/connectors inbox <name>` do
+the same, and the agent uses the `connector` tool. Connector actions are gated by
+the permission mode like any other mutating tool; sending is mutating, while
+listing, testing, and reading an inbox are not.
+
 ## Tools
 
 | Tool | What it does |
@@ -369,6 +423,7 @@ content, so review a skill before trusting it.
 | `schedule` | Queue prompt-driven follow-up work for `miniagi watch` |
 | `world` | Inspect or refresh the hardware, process, network, service, git, and directory model |
 | `capability` | Report which capabilities are actually available on this machine |
+| `connector` | List, inspect, test, send through, or read inboxes from connected services |
 | `remember` / `recall` / `forget` | Layered long-term memory management (episodic, semantic, procedural, reflective, working) |
 | `skill` / `learn` | Load procedures, record measured outcomes, inspect versions; save skills, lessons, insights |
 | `lesson` | List, search, add, or remove durable lessons in `LESSONS/` |
@@ -534,10 +589,10 @@ src/
   auth.rs         credential resolution and CLI token imports
   models.rs       model discovery, static fallbacks, cache
   onboarding.rs   first-run wizard and scripted setup
-  prompt.rs       system prompt assembly, including lessons, world, plans, and capabilities
+  prompt.rs       system prompt assembly, including lessons, world, plans, connectors, and capabilities
   lessons.rs      durable lesson store, dedupe/merge, relevance search, LESSONS.md digest
   tools/          base trait + bash/files/search/web/desktop/task/todo/memory/skill/lesson/goal/
-                  world/plan/schedule/capability/custom + data/system/http tool modules
+                  world/plan/schedule/capability/connector/custom + data/system/http tool modules
   permissions.rs  modes, dangerous patterns, audit log
   world.rs        persistent environment snapshot, diffs, and prompt block
   capabilities.rs derived capability graph from tools, commands, and session type
@@ -547,6 +602,7 @@ src/
   memory.rs       layered JSONL store, near-duplicate merging, relevance scoring, MEMORY.md
   skills.rs       SKILL.md frontmatter, version archive, and measured reliability stats
   skill_hub.rs    remote skill catalog, fork discovery, safe download and install
+  connectors.rs   service connectors, credential references, send/inbox/test actions
   update.rs       GitHub release lookup, checksum verification, atomic self-update
   goals.rs        GOALS.md checkbox parser/editor
   learning.rs     deterministic always-learn pass, model reflection, and dream consolidation

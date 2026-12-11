@@ -2,6 +2,8 @@ pub mod base;
 
 mod bash;
 mod capability;
+mod chart;
+mod connector;
 mod custom;
 mod data_tools;
 mod desktop;
@@ -64,6 +66,7 @@ impl ToolRegistry {
                 Arc::new(plan_tool::PlanTool),
                 Arc::new(world::WorldTool),
                 Arc::new(capability::CapabilityTool),
+                Arc::new(connector::ConnectorTool),
                 Arc::new(schedule::ScheduleTool),
                 Arc::new(skill_tools::SkillTool),
                 Arc::new(skill_tools::LearnTool),
@@ -77,6 +80,7 @@ impl ToolRegistry {
                 Arc::new(data_tools::EncodeTool),
                 Arc::new(data_tools::MathTool),
                 Arc::new(data_tools::RandomTool),
+                Arc::new(chart::ChartTool),
                 Arc::new(system_tools::ProcessTool),
                 Arc::new(system_tools::KillTool),
                 Arc::new(system_tools::NetworkTool),

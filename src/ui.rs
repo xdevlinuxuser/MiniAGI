@@ -114,6 +114,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "With no name, lists installed skills. With a name, prints that skill's full text.",
     ),
     (
+        "/connectors [action] [name]",
+        "use connected services",
+        "Lists connectors with no action. Actions: show, test, enable, disable, send <name> <text>, and inbox <name> [limit]. Configure connectors from the terminal with `miniagi connectors add`.",
+    ),
+    (
         "/goals",
         "show goals",
         "Prints the current goal list and progress.",
@@ -192,6 +197,7 @@ fn canonical_command(name: &str) -> &str {
         "cls" => "clear",
         "streem" => "stream",
         "skill" => "skills",
+        "connector" => "connectors",
         other => other,
     }
 }

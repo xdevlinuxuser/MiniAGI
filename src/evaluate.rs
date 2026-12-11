@@ -121,6 +121,7 @@ fn check_tools(app: &App) -> Check {
         "schedule",
         "world",
         "capability",
+        "connector",
         "skill",
         "learn",
         "goal",
