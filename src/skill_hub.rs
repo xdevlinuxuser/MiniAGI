@@ -121,6 +121,13 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+fn download_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(180))
+        .user_agent(concat!("miniagi-skillhub/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
 fn token() -> Option<String> {
     ["MINIAGI_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
         .iter()
@@ -493,7 +500,7 @@ pub fn find_remote(skills: &[RemoteSkill], name: &str) -> Option<RemoteSkill> {
 }
 
 fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-    let response = agent()
+    let response = download_agent()
         .get(url)
         .call()
         .with_context(|| format!("could not download {url}"))?;

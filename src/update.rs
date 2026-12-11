@@ -47,6 +47,15 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// Release binaries are much larger than API responses, and a slow link must
+/// not abort a legitimate download halfway through.
+fn download_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(300))
+        .user_agent(concat!("miniagi-updater/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
 fn github_token() -> Option<String> {
     ["MINIAGI_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
         .iter()
@@ -178,7 +187,7 @@ fn expected_digest(asset: &Asset, token: Option<&str>) -> Result<Option<String>>
         }
     }
     let url = format!("{}.sha256", asset.browser_download_url);
-    match authorized(agent().get(&url), token).call() {
+    match authorized(download_agent().get(&url), token).call() {
         Ok(response) => {
             let text = response.into_string().unwrap_or_default();
             let hex = text
@@ -199,7 +208,7 @@ fn expected_digest(asset: &Asset, token: Option<&str>) -> Result<Option<String>>
 }
 
 fn download_asset(asset: &Asset, token: Option<&str>) -> Result<Vec<u8>> {
-    let response = authorized(agent().get(&asset.browser_download_url), token)
+    let response = authorized(download_agent().get(&asset.browser_download_url), token)
         .call()
         .with_context(|| format!("could not download {}", asset.name))?;
     let mut bytes = Vec::new();
