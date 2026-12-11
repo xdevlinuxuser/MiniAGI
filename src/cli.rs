@@ -812,7 +812,7 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
 
     loop {
         let line = if let Some(editor) = editor.as_mut() {
-            let prompt = ui.prompt_text("you> ");
+            let prompt = ui.prompt_text("You> ");
             match editor.readline(&prompt) {
                 Ok(line) => line,
                 Err(ReadlineError::Interrupted) => {
@@ -829,7 +829,7 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
                 }
             }
         } else {
-            ui.prompt("you> ");
+            ui.prompt("You> ");
             let mut line = String::new();
             if io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
                 println!();
