@@ -116,8 +116,13 @@ pub fn render(session: &Session) -> String {
             out.push('\n');
         }
         for call in &message.tool_calls {
-            let arguments = serde_json::to_string(&call.arguments).unwrap_or_else(|_| "{}".to_string());
-            out.push_str(&format!("  -> {} {}\n", call.name, truncate_line(&arguments, 1200)));
+            let arguments =
+                serde_json::to_string(&call.arguments).unwrap_or_else(|_| "{}".to_string());
+            out.push_str(&format!(
+                "  -> {} {}\n",
+                call.name,
+                truncate_line(&arguments, 1200)
+            ));
         }
         out.push('\n');
     }
@@ -158,7 +163,11 @@ pub fn list(home: &Path) -> Vec<HistoryEntry> {
             let Ok(meta) = entry.metadata() else {
                 continue;
             };
-            rows.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), path, meta.len()));
+            rows.push((
+                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                path,
+                meta.len(),
+            ));
         }
     }
     rows.sort_by_key(|a| std::cmp::Reverse(a.0));

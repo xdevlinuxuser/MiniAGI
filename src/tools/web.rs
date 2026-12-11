@@ -135,7 +135,9 @@ pub fn html_to_text(html: &str) -> String {
     if let Ok(breaks) = Regex::new(r"(?i)<br\s*/?>") {
         text = breaks.replace_all(&text, "\n").into_owned();
     }
-    if let Ok(blocks) = Regex::new(r"(?i)</(p|div|li|tr|h[1-6]|section|article|header|footer|blockquote)>") {
+    if let Ok(blocks) =
+        Regex::new(r"(?i)</(p|div|li|tr|h[1-6]|section|article|header|footer|blockquote)>")
+    {
         text = blocks.replace_all(&text, "\n").into_owned();
     }
     if let Ok(items) = Regex::new(r"(?i)<li[^>]*>") {
@@ -180,7 +182,10 @@ impl Tool for WebFetchTool {
         match http_get(&url, &[], ctx.app.config.http_timeout) {
             Ok((status, content_type, body)) => {
                 let is_html = content_type.to_ascii_lowercase().contains("html")
-                    || body.trim_start().to_ascii_lowercase().starts_with("<!doctype html");
+                    || body
+                        .trim_start()
+                        .to_ascii_lowercase()
+                        .starts_with("<!doctype html");
                 let content = if is_html && format != "html" {
                     html_to_text(&body)
                 } else if content_type.contains("json") {
@@ -345,7 +350,8 @@ fn search_brave(
         ("Accept", "application/json".to_string()),
     ];
     let (_, _, body) = http_get(&url, &headers, timeout)?;
-    let data: Value = serde_json::from_str(&body).map_err(|error| format!("invalid JSON: {error}"))?;
+    let data: Value =
+        serde_json::from_str(&body).map_err(|error| format!("invalid JSON: {error}"))?;
     let mut results = Vec::new();
     if let Some(items) = data
         .get("web")
@@ -388,7 +394,12 @@ fn search_serper(
         .ok_or_else(|| "SERPER_API_KEY is missing".to_string())?;
     let payload = json!({"q": query, "num": max_results});
     let headers = vec![("X-API-KEY", key)];
-    let data = http_post_json("https://google.serper.dev/search", &payload, &headers, timeout)?;
+    let data = http_post_json(
+        "https://google.serper.dev/search",
+        &payload,
+        &headers,
+        timeout,
+    )?;
     let mut results = Vec::new();
     if let Some(items) = data.get("organic").and_then(|value| value.as_array()) {
         for item in items {
@@ -419,10 +430,7 @@ fn search_duckduckgo(
     max_results: usize,
     timeout: u64,
 ) -> Result<Vec<SearchResult>, String> {
-    let url = format!(
-        "https://html.duckduckgo.com/html/?q={}",
-        url_encode(query)
-    );
+    let url = format!("https://html.duckduckgo.com/html/?q={}", url_encode(query));
     let mut results = Vec::new();
     if let Ok((_, _, body)) = http_get(&url, &[], timeout) {
         static RESULT: OnceLock<Regex> = OnceLock::new();
@@ -436,7 +444,8 @@ fn search_duckduckgo(
             Regex::new(r#"(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>"#)
                 .expect("valid regex")
         });
-        let href_re = HREF.get_or_init(|| Regex::new(r#"(?i)href="([^"]+)""#).expect("valid regex"));
+        let href_re =
+            HREF.get_or_init(|| Regex::new(r#"(?i)href="([^"]+)""#).expect("valid regex"));
         let titles: Vec<regex::Captures> = result_re.captures_iter(&body).collect();
         let snippets: Vec<String> = snippet_re
             .captures_iter(&body)

@@ -9,9 +9,7 @@ pub const GOALS_HEADER: &str = "# GOALS\n\nActive goals for autonomous work. `mi
 
 fn checkbox_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^(\s*[-*]\s+\[)( |x|X)(\]\s+)(.*)$").expect("valid regex")
-    })
+    RE.get_or_init(|| Regex::new(r"^(\s*[-*]\s+\[)( |x|X)(\]\s+)(.*)$").expect("valid regex"))
 }
 
 #[derive(Debug, Clone)]
@@ -42,7 +40,10 @@ impl GoalsStore {
     }
 
     fn save(&self, lines: &[String]) -> io::Result<()> {
-        atomic_write(&self.path, &(lines.join("\n").trim_end().to_string() + "\n"))
+        atomic_write(
+            &self.path,
+            &(lines.join("\n").trim_end().to_string() + "\n"),
+        )
     }
 
     pub fn list(&self) -> Vec<Goal> {
@@ -67,7 +68,10 @@ impl GoalsStore {
     pub fn add(&self, text: &str) -> io::Result<Goal> {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if text.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "goal text is empty"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "goal text is empty",
+            ));
         }
         let mut lines = self.lines();
         if lines.is_empty() {

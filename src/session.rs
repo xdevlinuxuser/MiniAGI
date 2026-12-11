@@ -133,11 +133,7 @@ impl Message {
         Self::tool_with_images(call, content, Vec::new())
     }
 
-    pub fn tool_with_images(
-        call: &ToolCall,
-        content: &str,
-        images: Vec<ImageAttachment>,
-    ) -> Self {
+    pub fn tool_with_images(call: &ToolCall, content: &str, images: Vec<ImageAttachment>) -> Self {
         Self {
             role: "tool".to_string(),
             content: content.to_string(),
@@ -228,7 +224,8 @@ impl Session {
     pub fn save_meta(&mut self) -> io::Result<()> {
         self.meta.updated = now_iso();
         if let Some(dir) = &self.dir {
-            let text = serde_json::to_string_pretty(&self.meta).unwrap_or_else(|_| "{}".to_string());
+            let text =
+                serde_json::to_string_pretty(&self.meta).unwrap_or_else(|_| "{}".to_string());
             atomic_write(&dir.join("meta.json"), &(text + "\n"))?;
         }
         Ok(())
@@ -267,7 +264,10 @@ fn truncate_title(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         text.to_string()
     } else {
-        text.chars().take(limit.saturating_sub(1)).collect::<String>() + "…"
+        text.chars()
+            .take(limit.saturating_sub(1))
+            .collect::<String>()
+            + "…"
     }
 }
 
@@ -354,7 +354,9 @@ impl SessionStore {
                     }
                 }
             }
-            found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("session '{id}' not found")))?
+            found.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, format!("session '{id}' not found"))
+            })?
         };
         let meta_text = fs::read_to_string(dir.join("meta.json"))?;
         let meta: SessionMeta = serde_json::from_str(&meta_text)?;

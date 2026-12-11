@@ -70,13 +70,17 @@ pub fn is_dangerous(tool_name: &str, args: &Value) -> bool {
         }
         _ => {}
     }
-    dangerous_patterns().iter().any(|pattern| pattern.is_match(&text))
+    dangerous_patterns()
+        .iter()
+        .any(|pattern| pattern.is_match(&text))
 }
 
 pub fn describe_call(tool_name: &str, args: &Value, limit: usize) -> String {
     match tool_name {
         "bash" => truncate(
-            args.get("command").and_then(|value| value.as_str()).unwrap_or(""),
+            args.get("command")
+                .and_then(|value| value.as_str())
+                .unwrap_or(""),
             limit,
         ),
         "read" | "write" | "edit" | "list" => args
@@ -109,12 +113,7 @@ pub struct PermissionManager {
 }
 
 impl PermissionManager {
-    pub fn new(
-        mode: &str,
-        home: &Path,
-        confirm: Option<ConfirmFn>,
-        secrets: Secrets,
-    ) -> Self {
+    pub fn new(mode: &str, home: &Path, confirm: Option<ConfirmFn>, secrets: Secrets) -> Self {
         let mode = match mode {
             "full" | "ask" | "readonly" => mode.to_string(),
             _ => "full".to_string(),
@@ -144,7 +143,8 @@ impl PermissionManager {
             return (true, String::new());
         }
 
-        if self.mode == "ask" && mutating && !self.always_allow.lock().unwrap().contains(tool_name) {
+        if self.mode == "ask" && mutating && !self.always_allow.lock().unwrap().contains(tool_name)
+        {
             let Some(confirm) = &self.confirm else {
                 let reason = "ask mode has no confirmation handler".to_string();
                 self.audit(tool_name, args, mutating, false, &reason, dangerous);
@@ -157,7 +157,14 @@ impl PermissionManager {
                 }
                 ConfirmOutcome::Always => {
                     self.allow_always(tool_name);
-                    self.audit(tool_name, args, mutating, true, "user approved always", dangerous);
+                    self.audit(
+                        tool_name,
+                        args,
+                        mutating,
+                        true,
+                        "user approved always",
+                        dangerous,
+                    );
                     return (true, String::new());
                 }
                 ConfirmOutcome::Deny => {

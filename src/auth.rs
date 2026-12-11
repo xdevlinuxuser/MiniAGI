@@ -114,7 +114,9 @@ fn codex_import() -> Option<Credential> {
     ]
     .concat();
     for path in paths {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         let token = value
             .pointer("/tokens/access_token")
             .and_then(Value::as_str)
@@ -136,7 +138,9 @@ fn gemini_import() -> Option<Credential> {
     ]
     .concat();
     for path in json_paths {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         if let Some(token) = value.get("access_token").and_then(Value::as_str) {
             if !token.trim().is_empty() {
                 return Some(Credential::new(
@@ -192,7 +196,9 @@ fn read_raw_token(path: &Path) -> Option<String> {
 
 fn qwen_import() -> Option<Credential> {
     for path in candidates(".qwen/oauth_creds.json") {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         if let Some(token) = value.get("access_token").and_then(Value::as_str) {
             if !token.trim().is_empty() {
                 return Some(Credential::new(
@@ -208,7 +214,9 @@ fn qwen_import() -> Option<Credential> {
 
 fn claude_import() -> Option<Credential> {
     for path in candidates(".claude/.credentials.json") {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         let token = value
             .pointer("/claudeAiOauth/accessToken")
             .and_then(Value::as_str)
@@ -230,7 +238,9 @@ fn xai_import() -> Option<Credential> {
     ]
     .concat();
     for path in paths {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         let token = value
             .pointer("/tokens/access_token")
             .and_then(Value::as_str)
@@ -260,22 +270,28 @@ fn hermes_import(def: &ProviderDef) -> Option<Credential> {
         _ => {}
     }
     let home = home_dir();
-    let paths = [home.join(".hermes/auth.json"), home.join(".config/hermes/auth.json")];
+    let paths = [
+        home.join(".hermes/auth.json"),
+        home.join(".config/hermes/auth.json"),
+    ];
     for path in paths {
-        let Some(value) = read_json(&path) else { continue };
+        let Some(value) = read_json(&path) else {
+            continue;
+        };
         for key in &keys {
             let pool = value
                 .get("credential_pool")
                 .and_then(|pool| pool.get(*key))
                 .and_then(Value::as_array)
                 .and_then(|items| items.first());
-            let state = value.get("providers").and_then(|providers| providers.get(*key));
+            let state = value
+                .get("providers")
+                .and_then(|providers| providers.get(*key));
             let node = pool.or(state);
-            if let Some(token) = token_from_node(pool, def.id)
-                .or_else(|| token_from_node(state, def.id))
+            if let Some(token) =
+                token_from_node(pool, def.id).or_else(|| token_from_node(state, def.id))
             {
-                let mut credential =
-                    Credential::new(token, path.display().to_string(), true);
+                let mut credential = Credential::new(token, path.display().to_string(), true);
                 credential.base_url = node.and_then(node_base_url);
                 return Some(credential);
             }
@@ -285,15 +301,13 @@ fn hermes_import(def: &ProviderDef) -> Option<Credential> {
 }
 
 fn node_base_url(node: &Value) -> Option<String> {
-    ["inference_base_url", "base_url"]
-        .iter()
-        .find_map(|key| {
-            node.get(*key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-        })
+    ["inference_base_url", "base_url"].iter().find_map(|key| {
+        node.get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    })
 }
 
 fn token_from_node(node: Option<&Value>, provider: &str) -> Option<String> {
@@ -412,10 +426,7 @@ mod tests {
 
     #[test]
     fn reads_raw_token_files() {
-        let dir = std::env::temp_dir().join(format!(
-            "miniagi-auth-{}",
-            crate::utils::random_u32()
-        ));
+        let dir = std::env::temp_dir().join(format!("miniagi-auth-{}", crate::utils::random_u32()));
         std::fs::create_dir_all(&dir).unwrap();
         let raw = dir.join("token");
         std::fs::write(&raw, "token-value-with-no-spaces-123456\n").unwrap();

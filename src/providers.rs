@@ -200,6 +200,66 @@ pub static PROVIDERS: &[ProviderDef] = &[
         fallback: &["grok-4", "grok-3", "grok-3-mini"]
     ),
     p!(
+        id: "groq", label: "Groq", aliases: &["groq-cloud", "groq-lpu"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["GROQ_API_KEY"], base: "https://api.groq.com/openai/v1",
+        base_env: &["GROQ_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "llama-3.3-70b-versatile",
+        fallback: &["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "moonshotai/kimi-k2-instruct", "llama-3.1-8b-instant"],
+        note: "Fast LPU inference. Model availability varies by account."
+    ),
+    p!(
+        id: "mistral", label: "Mistral AI", aliases: &["mistral-ai", "la-plateforme"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["MISTRAL_API_KEY"], base: "https://api.mistral.ai/v1",
+        base_env: &["MISTRAL_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "mistral-large-latest",
+        fallback: &["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "codestral-latest", "open-mistral-nemo"]
+    ),
+    p!(
+        id: "together", label: "Together AI", aliases: &["together-ai", "togetherai"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["TOGETHER_API_KEY"], base: "https://api.together.xyz/v1",
+        base_env: &["TOGETHER_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+        fallback: &["meta-llama/Llama-3.3-70B-Instruct-Turbo", "deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-Coder-32B-Instruct", "meta-llama/Llama-4-Scout-17B-16E-Instruct"]
+    ),
+    p!(
+        id: "cerebras", label: "Cerebras Inference", aliases: &["cerebras-ai", "cerebras-cloud"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["CEREBRAS_API_KEY"], base: "https://api.cerebras.ai/v1",
+        base_env: &["CEREBRAS_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "llama-3.3-70b",
+        fallback: &["llama-3.3-70b", "llama3.1-8b", "qwen-3-32b", "gpt-oss-120b"],
+        note: "Very low-latency inference. Check which models your key can access."
+    ),
+    p!(
+        id: "perplexity", label: "Perplexity", aliases: &["perplexity-ai", "pplx", "sonar"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["PERPLEXITY_API_KEY", "PPLX_API_KEY"], base: "https://api.perplexity.ai",
+        base_env: &["PERPLEXITY_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "sonar-pro", fallback: &["sonar-pro", "sonar", "sonar-reasoning-pro"],
+        note: "Search-grounded models. Tool calling support varies, so prefer them for research."
+    ),
+    p!(
+        id: "cohere", label: "Cohere", aliases: &["cohere-ai", "command"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["COHERE_API_KEY"], base: "https://api.cohere.ai/compatibility/v1",
+        base_env: &["COHERE_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "command-a-03-2025",
+        fallback: &["command-a-03-2025", "command-r-plus-08-2024", "command-r7b-12-2024"]
+    ),
+    p!(
+        id: "github-models", label: "GitHub Models", aliases: &["github-model", "gh-models"],
+        transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
+        env: &["GITHUB_MODELS_TOKEN", "GITHUB_TOKEN"],
+        base: "https://models.github.ai/inference",
+        base_env: &["GITHUB_MODELS_BASE_URL"], models: ModelsSource::OpenAi,
+        default: "openai/gpt-4.1-mini",
+        fallback: &["openai/gpt-4.1-mini", "openai/gpt-4.1", "openai/gpt-4o-mini", "meta/Llama-4-Scout-17B-16E-Instruct"],
+        note: "Uses a GitHub token with the models:read permission. Availability depends on your plan."
+    ),
+    p!(
         id: "deepseek", label: "DeepSeek", aliases: &["deep-seek"],
         transport: Transport::OpenAiChat, auth: AuthKind::ApiKey, required: true,
         env: &["DEEPSEEK_API_KEY"], base: "https://api.deepseek.com/v1",
@@ -472,10 +532,9 @@ pub fn find(name: &str) -> Option<&'static ProviderDef> {
     if needle.is_empty() {
         return None;
     }
-    PROVIDERS.iter().find(|def| {
-        def.id == needle
-            || def.aliases.iter().any(|alias| normalize(alias) == needle)
-    })
+    PROVIDERS
+        .iter()
+        .find(|def| def.id == needle || def.aliases.iter().any(|alias| normalize(alias) == needle))
 }
 
 pub fn all() -> &'static [ProviderDef] {
@@ -493,7 +552,9 @@ pub fn detect_with_secrets(secrets: &crate::secrets::Secrets) -> Option<&'static
 /// Find the first provider whose credential can be imported from a local CLI
 /// login (Codex, Gemini/Antigravity, Qwen, Claude Code, xAI).
 pub fn detect_imported() -> Option<&'static ProviderDef> {
-    PROVIDERS.iter().find(|def| crate::auth::import(def).is_some())
+    PROVIDERS
+        .iter()
+        .find(|def| crate::auth::import(def).is_some())
 }
 
 /// Providers that make sense in the interactive picker: keyed remote providers first,
@@ -522,6 +583,10 @@ mod tests {
         assert_eq!(find("kilo-code").unwrap().id, "kilocode");
         assert_eq!(find("opencode-zen").unwrap().id, "opencode-zen");
         assert_eq!(find("qwen").unwrap().id, "alibaba");
+        assert_eq!(find("groq").unwrap().id, "groq");
+        assert_eq!(find("togetherai").unwrap().id, "together");
+        assert_eq!(find("pplx").unwrap().id, "perplexity");
+        assert_eq!(find("gh-models").unwrap().id, "github-models");
         assert!(find("gemini-antigravity").is_none());
         assert_eq!(find("antigravity").unwrap().id, "gemini");
         assert_eq!(find("OLLAMA").unwrap().id, "ollama");

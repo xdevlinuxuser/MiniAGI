@@ -237,9 +237,7 @@ fn fetch_anthropic(
         }
         let mut headers = Vec::new();
         match credential {
-            Some(credential)
-                if credential.oauth || credential.token.starts_with("sk-ant-oat") =>
-            {
+            Some(credential) if credential.oauth || credential.token.starts_with("sk-ant-oat") => {
                 headers.push((
                     "Authorization".to_string(),
                     format!("Bearer {}", credential.token),
@@ -250,10 +248,7 @@ fn fetch_anthropic(
             }
             None => {}
         }
-        headers.push((
-            "anthropic-version".to_string(),
-            "2023-06-01".to_string(),
-        ));
+        headers.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
         let value = get_json(&url, &headers, timeout)?;
         if let Some(items) = value.get("data").and_then(Value::as_array) {
             for item in items {
@@ -280,11 +275,7 @@ fn fetch_anthropic(
     Ok(models)
 }
 
-fn fetch_gemini(
-    base: &str,
-    credential: Option<&Credential>,
-    timeout: u64,
-) -> Result<Vec<String>> {
+fn fetch_gemini(base: &str, credential: Option<&Credential>, timeout: u64) -> Result<Vec<String>> {
     let mut url = base.trim_end_matches('/').to_string();
     if let Some(stripped) = url.strip_suffix("/openai") {
         url = stripped.to_string();
@@ -357,9 +348,7 @@ fn push_model(models: &mut Vec<String>, id: &str) {
 
 /// Choose a sensible default from a list.
 pub fn preferred(models: &[String], def: &ProviderDef) -> Option<String> {
-    if !def.default_model.is_empty()
-        && models.iter().any(|model| model == def.default_model)
-    {
+    if !def.default_model.is_empty() && models.iter().any(|model| model == def.default_model) {
         return Some(def.default_model.to_string());
     }
     models.first().cloned()
@@ -378,4 +367,3 @@ pub fn describe_sync(def: &ProviderDef, models: &[String]) -> String {
             .join(", ")
     )
 }
-

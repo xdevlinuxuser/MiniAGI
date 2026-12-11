@@ -4,9 +4,7 @@ use std::path::Path;
 
 use super::base::*;
 use super::media::{is_image_path, load_image};
-use crate::utils::{
-    human_size, is_probably_binary, read_text, relpath, resolve_path,
-};
+use crate::utils::{human_size, is_probably_binary, read_text, relpath, resolve_path};
 
 fn resolve(ctx: &ToolContext, path: &str) -> std::path::PathBuf {
     resolve_path(&ctx.app.cwd(), path)

@@ -8,7 +8,8 @@ use crate::utils::read_text;
 fn assignment_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$").expect("valid regex")
+        Regex::new(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+            .expect("valid regex")
     })
 }
 
@@ -64,7 +65,10 @@ impl Secrets {
                 return Some(value);
             }
         }
-        self.values.get(key).cloned().filter(|value| !value.is_empty())
+        self.values
+            .get(key)
+            .cloned()
+            .filter(|value| !value.is_empty())
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -138,7 +142,12 @@ pub fn upsert_file(path: &Path, key: &str, value: &str) -> std::io::Result<()> {
         }
     }
     if !replaced {
-        if !lines.is_empty() && lines.last().map(|line| !line.trim().is_empty()).unwrap_or(false) {
+        if !lines.is_empty()
+            && lines
+                .last()
+                .map(|line| !line.trim().is_empty())
+                .unwrap_or(false)
+        {
             lines.push(String::new());
         }
         lines.push(format!("{key}={value}"));
@@ -200,7 +209,8 @@ mod tests {
 
     #[test]
     fn upsert_and_remove_preserve_other_lines() {
-        let dir = std::env::temp_dir().join(format!("miniagi-secrets-{}", crate::utils::random_u32()));
+        let dir =
+            std::env::temp_dir().join(format!("miniagi-secrets-{}", crate::utils::random_u32()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("SECRETS.md");
         std::fs::write(&path, "# header\nOTHER_API_KEY=keep\n").unwrap();
@@ -211,7 +221,9 @@ mod tests {
         assert!(text.contains("OPENAI_API_KEY=sk-new"));
         assert!(!text.contains("sk-test"));
         assert!(remove_key(&path, "OPENAI_API_KEY").unwrap());
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("OPENAI_API_KEY"));
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("OPENAI_API_KEY"));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

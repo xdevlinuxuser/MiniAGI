@@ -112,7 +112,8 @@ impl CustomToolSpec {
         env.insert("MINIAGI_TOOL".to_string(), self.name.clone());
         env.insert(
             "MINIAGI_ARGS".to_string(),
-            serde_json::to_string(&Value::Object(args.clone())).unwrap_or_else(|_| "{}".to_string()),
+            serde_json::to_string(&Value::Object(args.clone()))
+                .unwrap_or_else(|_| "{}".to_string()),
         );
         for (key, value) in &args {
             let env_key = format!("MINIAGI_ARG_{}", env_name(key));
@@ -168,7 +169,9 @@ impl CustomToolSpec {
                     let _ = child.wait();
                     let _ = fs::remove_file(&out_path);
                     let _ = fs::remove_file(&err_path);
-                    return ToolResult::fail(format!("Error: failed waiting for custom tool: {error}"));
+                    return ToolResult::fail(format!(
+                        "Error: failed waiting for custom tool: {error}"
+                    ));
                 }
             }
         };
@@ -434,7 +437,11 @@ fn list_tools(ctx: &ToolContext) -> ToolResult {
         lines.push(format!(
             "- {} ({}): {}",
             spec.name,
-            if spec.mutating { "mutating" } else { "read-only" },
+            if spec.mutating {
+                "mutating"
+            } else {
+                "read-only"
+            },
             first_line(&spec.description)
         ));
     }
@@ -472,7 +479,9 @@ fn create_tool(args: &Value, ctx: &ToolContext) -> ToolResult {
         ));
     }
     if custom_specs(ctx).len() >= MAX_TOOLS {
-        return ToolResult::fail(format!("Error: at most {MAX_TOOLS} custom tools are allowed."));
+        return ToolResult::fail(format!(
+            "Error: at most {MAX_TOOLS} custom tools are allowed."
+        ));
     }
 
     let parameters = args
@@ -514,7 +523,11 @@ fn create_tool(args: &Value, ctx: &ToolContext) -> ToolResult {
         return ToolResult::fail(format!("Error: could not save tool: {error}"));
     }
     ctx.app.tools.reload_custom(&ctx.app.home);
-    let verb = if existing.is_some() { "Updated" } else { "Created" };
+    let verb = if existing.is_some() {
+        "Updated"
+    } else {
+        "Created"
+    };
     ToolResult::ok(format!(
         "{verb} custom tool '{name}' at {}. It is available now and in future sessions.\n\
 Placeholders: {{argument}} is shell-quoted; env vars MINIAGI_ARG_<ARG>, MINIAGI_ARGS, MINIAGI_CWD, MINIAGI_HOME are set.\n\
@@ -534,7 +547,11 @@ fn show_tool(args: &Value, ctx: &ToolContext) -> ToolResult {
         };
         return ToolResult::ok(format!(
             "Built-in tool '{name}' ({}): {}\nSchema:\n{}",
-            if tool.mutating() { "mutating" } else { "read-only" },
+            if tool.mutating() {
+                "mutating"
+            } else {
+                "read-only"
+            },
             tool.description(),
             serde_json::to_string_pretty(&tool.schema()).unwrap_or_default()
         ));
@@ -647,7 +664,10 @@ mod tests {
     #[test]
     fn unknown_placeholders_are_left_alone() {
         let args = Map::new();
-        assert_eq!(render_command("echo {{missing}}", &args), "echo {{missing}}");
+        assert_eq!(
+            render_command("echo {{missing}}", &args),
+            "echo {{missing}}"
+        );
     }
 
     #[test]

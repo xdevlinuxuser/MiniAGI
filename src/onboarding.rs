@@ -64,12 +64,7 @@ pub fn interactive(home: &Path, config: &mut Config, ui: &UI) -> Result<()> {
         } else {
             def.env_label()
         };
-        println!(
-            "  {:>2}. {:<30} {}",
-            index + 1,
-            def.label,
-            ui.dim(&tag)
-        );
+        println!("  {:>2}. {:<30} {}", index + 1, def.label, ui.dim(&tag));
     }
     println!();
 
@@ -127,9 +122,7 @@ pub fn interactive(home: &Path, config: &mut Config, ui: &UI) -> Result<()> {
 
     let mut base_url = base_from_env(def);
     if def.id == "custom" || def.base_url.is_empty() {
-        let current = base_url
-            .clone()
-            .unwrap_or_else(|| def.base_url.to_string());
+        let current = base_url.clone().unwrap_or_else(|| def.base_url.to_string());
         let label = if current.is_empty() {
             "Base URL (OpenAI-compatible, e.g. http://localhost:8000/v1): "
         } else {
@@ -184,14 +177,19 @@ pub fn scripted(home: &Path, config: &mut Config, options: &SetupOptions, ui: &U
     ensure_home(home, false)?;
     let secrets_path = home.join("SECRETS.md");
     let def = match &options.provider {
-        Some(name) => providers::find(name)
-            .ok_or_else(|| anyhow::anyhow!("unknown provider '{name}'. Run `miniagi providers` to list ids."))?,
+        Some(name) => providers::find(name).ok_or_else(|| {
+            anyhow::anyhow!("unknown provider '{name}'. Run `miniagi providers` to list ids.")
+        })?,
         None => providers::detect_with_secrets(&Secrets::load(&secrets_path)).ok_or_else(|| {
             anyhow::anyhow!("no provider specified and no configured credential was detected")
         })?,
     };
 
-    if let Some(key) = options.api_key.as_deref().filter(|key| !key.trim().is_empty()) {
+    if let Some(key) = options
+        .api_key
+        .as_deref()
+        .filter(|key| !key.trim().is_empty())
+    {
         let env_key = key_env(def);
         secrets::upsert_file(&secrets_path, env_key, key.trim())?;
         ui.success(&format!("saved {env_key}"));
@@ -233,7 +231,13 @@ pub fn scripted(home: &Path, config: &mut Config, options: &SetupOptions, ui: &U
     let models = if options.no_sync {
         models::fallback(def)
     } else {
-        models::sync(home, def, &secrets_now, base_url.as_deref(), config.http_timeout.max(5))?
+        models::sync(
+            home,
+            def,
+            &secrets_now,
+            base_url.as_deref(),
+            config.http_timeout.max(5),
+        )?
     };
     let model = options
         .model
@@ -260,9 +264,11 @@ fn key_env(def: &ProviderDef) -> &'static str {
 }
 
 fn base_from_env(def: &ProviderDef) -> Option<String> {
-    def.base_url_env
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
+    def.base_url_env.iter().find_map(|name| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    })
 }
 
 fn choose_model(ui: &UI, def: &ProviderDef, models: &[String]) -> Result<Option<String>> {
@@ -284,8 +290,11 @@ fn choose_model(ui: &UI, def: &ProviderDef, models: &[String]) -> Result<Option<
         .position(|model| model == &preferred)
         .map(|index| index + 1)
         .unwrap_or(1);
-    let answer = prompt(ui, &format!("Default model number or name [{default_index}]: "))?
-        .unwrap_or_default();
+    let answer = prompt(
+        ui,
+        &format!("Default model number or name [{default_index}]: "),
+    )?
+    .unwrap_or_default();
     if answer.trim().is_empty() {
         return Ok(Some(preferred));
     }

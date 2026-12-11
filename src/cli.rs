@@ -27,10 +27,12 @@ use crate::plan::PlanStore;
 use crate::providers::{self};
 use crate::secrets::Secrets;
 use crate::session::{Message, Session, SessionStore, ToolCall};
+use crate::skill_hub;
 use crate::skills::SkillStore;
 use crate::tools::ToolRegistry;
 use crate::triggers::TriggerQueue;
 use crate::ui::UI;
+use crate::update;
 use crate::utils::{expand_tilde, now_iso, read_text, resolve_path, slugify, truncate};
 use crate::world::WorldModel;
 
@@ -113,6 +115,21 @@ enum Command {
         /// Send a tiny request to the model provider.
         #[arg(long)]
         ping: bool,
+    },
+    /// Update the miniagi binary from a GitHub release.
+    Update {
+        /// Only check whether a newer release exists.
+        #[arg(long)]
+        check: bool,
+        /// Reinstall even when the release is not newer.
+        #[arg(long)]
+        force: bool,
+        /// Specific release tag, e.g. v3.2.0 (default: latest).
+        #[arg(long)]
+        version: Option<String>,
+        /// Repository to update from (default: xdevlinuxuser/MiniAGI).
+        #[arg(long)]
+        repo: Option<String>,
     },
     /// List available tools.
     Tools,
@@ -330,7 +347,15 @@ enum LessonsAction {
 
 #[derive(Subcommand, Debug)]
 enum SkillsAction {
-    List,
+    /// List local skills, or the remote catalog with --online.
+    List {
+        /// Show only skills installed on this machine (the default).
+        #[arg(long, conflicts_with = "online")]
+        offline: bool,
+        /// Show official and third-party skills available to download.
+        #[arg(long)]
+        online: bool,
+    },
     Show {
         name: String,
     },
@@ -344,6 +369,17 @@ enum SkillsAction {
         file: Option<PathBuf>,
         #[arg(long)]
         overwrite: bool,
+    },
+    /// List skills from the MiniAGI-Skills repo and its forks, or install one.
+    Download {
+        /// Skill name or slug. Use "list" (or omit) to show remote skills.
+        name: Option<String>,
+        /// Replace a locally modified skill; the previous body is archived.
+        #[arg(long)]
+        force: bool,
+        /// Use a different skills repository (owner/name).
+        #[arg(long)]
+        source: Option<String>,
     },
 }
 
@@ -509,6 +545,12 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Memory { action }) => cmd_memory(&options, action),
         Some(Command::Lessons { action }) => cmd_lessons(&options, action),
         Some(Command::Skills { action }) => cmd_skills(&options, action),
+        Some(Command::Update {
+            check,
+            force,
+            version,
+            repo,
+        }) => cmd_update(check, force, version.as_deref(), repo.as_deref()),
         Some(Command::Goals { action }) => cmd_goals(&options, action),
         Some(Command::World { action }) => cmd_world(&options, &action),
         Some(Command::Plans { action }) => cmd_plans(&options, action),
@@ -2006,22 +2048,31 @@ fn cmd_skills(options: &Options, action: SkillsAction) -> Result<()> {
     ensure_home(&options.home, false)?;
     let skills = SkillStore::new(&options.home);
     match action {
-        SkillsAction::List => {
-            let list = skills.list();
-            if list.is_empty() {
-                println!("No skills yet. Create one with `miniagi skills new <name>`.");
-            }
-            for skill in list {
-                println!(
-                    "{}  —  {}{}",
-                    skill.name,
-                    if skill.description.is_empty() {
-                        "(no description)"
-                    } else {
-                        &skill.description
-                    },
-                    format_args!("  [{}]", skill.slug)
-                );
+        SkillsAction::List { offline, online } => {
+            if online {
+                let repo = skill_hub::repo_name(None);
+                let listing = skill_hub::list_remote(&repo)?;
+                print_remote_skills(&repo, &listing);
+            } else {
+                if offline {
+                    println!("Installed skills (offline):");
+                }
+                let list = skills.list();
+                if list.is_empty() {
+                    println!("No skills yet. Create one with `miniagi skills new <name>`.");
+                }
+                for skill in list {
+                    println!(
+                        "{}  —  {}{}",
+                        skill.name,
+                        if skill.description.is_empty() {
+                            "(no description)"
+                        } else {
+                            &skill.description
+                        },
+                        format_args!("  [{}]", skill.slug)
+                    );
+                }
             }
         }
         SkillsAction::Show { name } => match skills.get(&name) {
@@ -2053,8 +2104,104 @@ fn cmd_skills(options: &Options, action: SkillsAction) -> Result<()> {
                 );
             }
         }
+        SkillsAction::Download {
+            name,
+            force,
+            source,
+        } => {
+            let repo = skill_hub::repo_name(source.as_deref());
+            let listing = skill_hub::list_remote(&repo)?;
+            let show_list = name
+                .as_deref()
+                .map(|name| name.eq_ignore_ascii_case("list"))
+                .unwrap_or(true);
+            if show_list {
+                print_remote_skills(&repo, &listing);
+                return Ok(());
+            }
+
+            let name = name.unwrap();
+            let Some(remote) = skill_hub::find_remote(&listing.skills, &name) else {
+                bail!(
+                    "skill '{name}' not found in {repo}. Run `miniagi skills list --online` to see available skills."
+                );
+            };
+            println!(
+                "Downloading '{}' from {}...",
+                remote.name,
+                remote.source_label()
+            );
+            let path = skill_hub::install(&options.home, &remote, force)?;
+            println!("Installed skill '{}' at {}", remote.slug, path.display());
+            if !remote.description.is_empty() {
+                println!("{}", remote.description);
+            }
+        }
     }
     Ok(())
+}
+
+fn print_remote_skills(repo: &str, listing: &skill_hub::RemoteIndex) {
+    for warning in &listing.warnings {
+        eprintln!("Warning: {warning}");
+    }
+    let forks = listing
+        .sources
+        .iter()
+        .filter(|source| !source.is_main)
+        .count();
+    let official = listing.skills.iter().filter(|skill| skill.is_main).count();
+    let thirdparty = listing.skills.len().saturating_sub(official);
+    println!(
+        "{} remote skills from {} ({} official, {} thirdparty, {} fork source{})",
+        listing.skills.len(),
+        repo,
+        official,
+        thirdparty,
+        forks,
+        if forks == 1 { "" } else { "s" }
+    );
+    if listing.skills.is_empty() {
+        println!("No skills published yet. Add yours to {repo}");
+    }
+    for skill in &listing.skills {
+        println!(
+            "  {:<10} {:<28} v{:<3} {:<20} {}",
+            skill.origin(),
+            skill.slug,
+            skill.version,
+            truncate(&skill.author, 20),
+            truncate(
+                if skill.description.is_empty() {
+                    "(no description)"
+                } else {
+                    &skill.description
+                },
+                90
+            )
+        );
+        if !skill.is_main {
+            println!("      source: {}", skill.repo);
+        }
+        if !skill.tags.is_empty() {
+            println!("      tags: {}", skill.tags.join(", "));
+        }
+    }
+    if !listing.skills.is_empty() {
+        println!();
+        println!(
+            "Download one with `miniagi skills download <name>`. Downloads always use the network."
+        );
+    }
+}
+
+fn cmd_update(check: bool, force: bool, version: Option<&str>, repo: Option<&str>) -> Result<()> {
+    update::run(update::UpdateOptions {
+        check,
+        force,
+        version,
+        repo,
+    })
 }
 
 // -------------------------------------------------------------------- goals

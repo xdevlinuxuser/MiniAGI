@@ -36,16 +36,10 @@ fn on_wayland() -> bool {
 fn screenshot_command(path: &str) -> Option<(&'static str, Vec<String>)> {
     let mut candidates: Vec<(&'static str, Vec<String>)> = Vec::new();
     if os() == "macos" {
-        candidates.push((
-            "screencapture",
-            vec!["-x".to_string(), path.to_string()],
-        ));
+        candidates.push(("screencapture", vec!["-x".to_string(), path.to_string()]));
     } else if os() == "linux" {
         let grim = ("grim", vec![path.to_string()]);
-        let gnome = (
-            "gnome-screenshot",
-            vec!["-f".to_string(), path.to_string()],
-        );
+        let gnome = ("gnome-screenshot", vec!["-f".to_string(), path.to_string()]);
         let spectacle = (
             "spectacle",
             vec![
@@ -67,7 +61,9 @@ fn screenshot_command(path: &str) -> Option<(&'static str, Vec<String>)> {
             candidates.extend([scrot, gnome, spectacle, import, maim, grim]);
         }
     }
-    candidates.into_iter().find(|(name, _)| which(name).is_some())
+    candidates
+        .into_iter()
+        .find(|(name, _)| which(name).is_some())
 }
 
 pub struct ScreenshotTool;
@@ -108,7 +104,9 @@ impl Tool for ScreenshotTool {
         };
         if let Some(parent) = path.parent() {
             if let Err(error) = fs::create_dir_all(parent) {
-                return ToolResult::fail(format!("Error: cannot create screenshot directory: {error}"));
+                return ToolResult::fail(format!(
+                    "Error: cannot create screenshot directory: {error}"
+                ));
             }
         }
         let path_text = path.display().to_string();
@@ -139,7 +137,10 @@ impl Tool for ScreenshotTool {
         };
         match load_image_bytes(bytes, &path) {
             Ok(image) => ToolResult::ok_with_images(
-                format!("Screenshot saved to {} and attached for viewing.", path.display()),
+                format!(
+                    "Screenshot saved to {} and attached for viewing.",
+                    path.display()
+                ),
                 vec![image],
             ),
             Err(error) => ToolResult::fail(format!("Error: {error}")),
@@ -249,10 +250,7 @@ fn run_xdotool(tool: &PathBuf, action: &str, args: &Value) -> ToolResult {
             let (Some(x), Some(y)) = (i64_arg(args, "x"), i64_arg(args, "y")) else {
                 return ToolResult::fail("Error: move needs x and y.");
             };
-            run_command(
-                tool,
-                &["mousemove".into(), x.to_string(), y.to_string()],
-            )
+            run_command(tool, &["mousemove".into(), x.to_string(), y.to_string()])
         }
         "click" | "double_click" | "right_click" => {
             let button = match action {
@@ -280,7 +278,9 @@ fn run_xdotool(tool: &PathBuf, action: &str, args: &Value) -> ToolResult {
                 "down" => "5",
                 "left" => "6",
                 "right" => "7",
-                other => return ToolResult::fail(format!("Error: unknown scroll direction '{other}'.")),
+                other => {
+                    return ToolResult::fail(format!("Error: unknown scroll direction '{other}'."))
+                }
             };
             let amount = i64_arg(args, "amount").unwrap_or(3).clamp(1, 50);
             run_command(
@@ -353,7 +353,12 @@ fn run_ydotool(tool: &PathBuf, action: &str, args: &Value) -> ToolResult {
             };
             run_command(
                 tool,
-                &["mousemove".into(), "--wheel".into(), "0".into(), delta.to_string()],
+                &[
+                    "mousemove".into(),
+                    "--wheel".into(),
+                    "0".into(),
+                    delta.to_string(),
+                ],
             )
         }
         "type" => {

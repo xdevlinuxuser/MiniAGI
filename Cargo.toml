@@ -1,6 +1,6 @@
 [package]
 name = "miniagi"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 authors = ["XDev (formerly known as Nivein Amarakoon)"]
 description = "MiniAGI by XDev (formerly known as Nivein Amarakoon): a minimal, self-improving personal AI agent with full access to your computer."
@@ -19,6 +19,7 @@ regex = "1"
 rustyline = "19"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 ureq = { version = "2.12", features = ["json"] }
 uuid = { version = "1", features = ["v4"] }
 walkdir = "2"

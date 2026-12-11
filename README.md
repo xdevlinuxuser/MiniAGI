@@ -47,10 +47,16 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   processes.
 - **Honest self-evaluation.** `miniagi eval` exercises the real memory, plan, skill, tool,
   and world-model paths in throwaway directories and logs the result.
-- **Small and legible.** Around 21k lines of straightforward Rust across 29 top-level modules.
-- **Provider agnostic.** 40+ providers and aliases: OpenAI, Anthropic, Gemini,
-  ChatGPT/Codex, OpenRouter, xAI, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
+- **Small and legible.** Around 22k lines of straightforward Rust across 31 top-level modules.
+- **Provider agnostic.** Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini,
+  ChatGPT/Codex, OpenRouter, xAI, Groq, Mistral, Together, Cerebras, Perplexity,
+  Cohere, GitHub Models, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
   OpenCode Zen/Go, Ollama, and any OpenAI-compatible endpoint.
+- **Self-updating.** `miniagi update` checks GitHub Releases, verifies the published
+  SHA-256 digest, and atomically replaces the running binary.
+- **Shareable skills.** `miniagi skills download list` reads the public
+  `MiniAGI-Skills` repository and its forks; `miniagi skills download <name>`
+  installs one into `SKILLS/` without executing anything.
 - **First-run wizard.** `miniagi setup` (also offered on first launch) picks a provider,
   stores a key or imports an existing CLI login, syncs the model list, and selects a default.
 - **Offline demo.** `miniagi demo` runs the full tool loop with a scripted mock model, so you
@@ -70,6 +76,21 @@ curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install
 
 Pin a version with `MINIAGI_VERSION=v2.0.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
+
+### Update
+
+Installed with the script above? Update in place:
+
+```bash
+miniagi update --check   # report whether a newer release exists
+miniagi update           # download, verify, and replace this binary
+miniagi update --version v3.2.0
+```
+
+The updater reads the latest GitHub release, selects the asset for your OS and
+architecture, refuses to install if the checksum does not match, and uses an
+atomic rename. Only Linux x86_64 binaries are built by the release workflow
+today; other platforms should build from source.
 
 ### Manual Install
 
@@ -99,7 +120,7 @@ This creates `~/.miniagi`:
 | `SECRETS.md` | Credentials (`KEY=VALUE`, `chmod 600`, never overwritten) |
 | `MEMORY.md` + `memory.jsonl` | Long-term memory (human-readable + source of truth) |
 | `GOALS.md` | Persistent goals used by autopilot |
-| `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill, with `versions/` and `stats.json` |
+| `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill, with `versions/` and `stats.json`; install shared skills with `miniagi skills download` |
 | `TOOLS/` | Persistent custom tools the agent writes for itself (JSON specs) |
 | `LESSONS/` | Durable lessons learned from real sessions (`*.json` + `LESSONS.md` digest) |
 | `sessions/` | Full transcripts and metadata |
@@ -147,6 +168,13 @@ Every flag makes it scriptable, e.g. `miniagi setup --provider openrouter
 | `openai-codex` | `chatgpt`, `codex` | OAuth via `~/.codex/auth.json` |
 | `openrouter` | — | `OPENROUTER_API_KEY` |
 | `xai` | `grok` | `XAI_API_KEY` |
+| `groq` | `groq-cloud`, `groq-lpu` | `GROQ_API_KEY` |
+| `mistral` | `mistral-ai` | `MISTRAL_API_KEY` |
+| `together` | `together-ai`, `togetherai` | `TOGETHER_API_KEY` |
+| `cerebras` | `cerebras-ai` | `CEREBRAS_API_KEY` |
+| `perplexity` | `pplx`, `sonar` | `PERPLEXITY_API_KEY` / `PPLX_API_KEY` |
+| `cohere` | `cohere-ai` | `COHERE_API_KEY` |
+| `github-models` | `gh-models` | `GITHUB_MODELS_TOKEN` / `GITHUB_TOKEN` |
 | `deepseek` | — | `DEEPSEEK_API_KEY` |
 | `zai` | `glm`, `zhipu` | `GLM_API_KEY` / `ZAI_API_KEY` |
 | `kimi` | `moonshot` | `KIMI_API_KEY` |
@@ -218,6 +246,8 @@ miniagi chat --continue         # resume the latest session
 miniagi chat --session <id>     # resume a specific session
 
 miniagi tools                   # list all tools
+miniagi update --check          # is a newer release available?
+miniagi update                  # verify and install the latest release
 miniagi setup                   # provider wizard
 miniagi providers               # full provider catalog
 miniagi models list             # models for the configured provider
@@ -229,8 +259,10 @@ miniagi memory add "Prefers small diffs" --tags user,style --importance 5
 miniagi lessons list             # lessons recorded from real sessions
 miniagi lessons search cargo
 miniagi lessons show <id>
-miniagi skills list
+miniagi skills list              # installed skills (offline)
+miniagi skills list --online     # official + thirdparty catalog
 miniagi skills show deploy
+miniagi skills download rust-release-tag
 miniagi goals add "Ship the v0.2 release"
 miniagi goals list
 miniagi world                    # environment snapshot
@@ -283,6 +315,36 @@ your edits are never overwritten.
 | `git-release` | Commit, tag, publish, and verify a GitHub release |
 | `web-research` | Search current information, cross-check sources, and cite URLs |
 | `build-and-test-rust` | Build, test, lint, and ship a Rust project |
+
+### Shared skill catalog
+
+The public [`xdevlinuxuser/MiniAGI-Skills`](https://github.com/xdevlinuxuser/MiniAGI-Skills)
+repository carries a larger, curated set of procedures. Browse and install them
+without cloning anything:
+
+```bash
+miniagi skills list --online          # official repo and thirdparty forks
+miniagi skills list --offline         # skills already installed here
+miniagi skills download rust-project-bootstrap
+miniagi skills download linux-incident-triage
+```
+
+`list --online` reads `index.json` from the main repository **and from every fork
+of it** that keeps a valid index on its default branch. Skills from the official
+repository are marked `official`; skills from forks are marked `thirdparty` and
+show their repository. A contributor can add a skill to their fork and it appears
+in everyone's list; no central registry edit is needed. `miniagi skills download
+list` is the same online catalog view. Downloads always use the network and stay
+inside `SKILLS/<slug>/`, preserve any declared supporting files, and record
+provenance in `.source.json`. Nothing is executed. Use `--force` to replace a
+locally edited skill (the old body is archived under `versions/`), or
+`--source owner/name` to browse another repository.
+
+Point MiniAGI at a different catalog with `MINIAGI_SKILLS_REPO=owner/name` or
+add comma-separated sources with `MINIAGI_SKILLS_SOURCES=owner/a,owner/b@main`.
+`GITHUB_TOKEN` (or `GH_TOKEN`) raises the GitHub API rate limit for fork
+discovery. The catalog owns no special privilege: it is ordinary `SKILL.md`
+content, so review a skill before trusting it.
 
 ## Tools
 
@@ -454,7 +516,8 @@ Inspect lessons with `miniagi lessons list`, `miniagi lessons search <query>`, a
 | `world_ttl` | `300` | Seconds before the world model is recaptured automatically |
 
 Environment overrides: `MINIAGI_HOME`, `MINIAGI_PROVIDER`, `MINIAGI_MODEL`,
-`MINIAGI_BASE_URL`.
+`MINIAGI_BASE_URL`, `MINIAGI_SKILLS_REPO`, `MINIAGI_SKILLS_SOURCES`,
+`MINIAGI_REPO`, `GITHUB_TOKEN`.
 
 ## Architecture
 
@@ -481,6 +544,8 @@ src/
   evaluate.rs     isolated self-checks for memory, plans, skills, lessons, tools, and world
   memory.rs       layered JSONL store, near-duplicate merging, relevance scoring, MEMORY.md
   skills.rs       SKILL.md frontmatter, version archive, and measured reliability stats
+  skill_hub.rs    remote skill catalog, fork discovery, safe download and install
+  update.rs       GitHub release lookup, checksum verification, atomic self-update
   goals.rs        GOALS.md checkbox parser/editor
   learning.rs     deterministic always-learn pass, model reflection, and dream consolidation
   session.rs      transcripts, metadata, todos, session store

@@ -15,7 +15,11 @@ pub fn date_only() -> String {
 }
 
 pub fn stamp_id() -> String {
-    format!("{}-{:04x}", Local::now().format("%Y%m%d-%H%M%S"), random_u32() & 0xffff)
+    format!(
+        "{}-{:04x}",
+        Local::now().format("%Y%m%d-%H%M%S"),
+        random_u32() & 0xffff
+    )
 }
 
 pub fn random_u32() -> u32 {
@@ -89,7 +93,10 @@ pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     let line = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string());
     file.write_all(line.as_bytes())?;
     file.write_all(b"\n")?;

@@ -44,7 +44,10 @@ impl Tool for GoalTool {
                     Err(error) => return error,
                 };
                 let text = ctx.app.secrets.redact(&text);
-                store.add(&text).map(|_| store.prompt_block()).map_err(|error| error.to_string())
+                store
+                    .add(&text)
+                    .map(|_| store.prompt_block())
+                    .map_err(|error| error.to_string())
             }
             "done" | "complete" => {
                 let Some(reference) = reference_arg(args) else {
@@ -53,7 +56,11 @@ impl Tool for GoalTool {
                 store
                     .mark(&reference, true)
                     .map(|goal| match goal {
-                        Some(goal) => format!("Marked goal done: {}\n\n{}", goal.text, store.prompt_block()),
+                        Some(goal) => format!(
+                            "Marked goal done: {}\n\n{}",
+                            goal.text,
+                            store.prompt_block()
+                        ),
                         None => format!("Goal not found: {reference}"),
                     })
                     .map_err(|error| error.to_string())
@@ -65,7 +72,9 @@ impl Tool for GoalTool {
                 store
                     .mark(&reference, false)
                     .map(|goal| match goal {
-                        Some(goal) => format!("Reopened goal: {}\n\n{}", goal.text, store.prompt_block()),
+                        Some(goal) => {
+                            format!("Reopened goal: {}\n\n{}", goal.text, store.prompt_block())
+                        }
                         None => format!("Goal not found: {reference}"),
                     })
                     .map_err(|error| error.to_string())
@@ -77,7 +86,9 @@ impl Tool for GoalTool {
                 store
                     .remove(&reference)
                     .map(|goal| match goal {
-                        Some(goal) => format!("Removed goal: {}\n\n{}", goal.text, store.prompt_block()),
+                        Some(goal) => {
+                            format!("Removed goal: {}\n\n{}", goal.text, store.prompt_block())
+                        }
                         None => format!("Goal not found: {reference}"),
                     })
                     .map_err(|error| error.to_string())

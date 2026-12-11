@@ -6,9 +6,7 @@ use crate::session::Todo;
 fn normalize_status(status: &str) -> String {
     match status.trim().to_ascii_lowercase().as_str() {
         "done" | "complete" | "completed" | "x" | "finished" => "done".to_string(),
-        "in_progress" | "in-progress" | "doing" | "active" | "started" => {
-            "in_progress".to_string()
-        }
+        "in_progress" | "in-progress" | "doing" | "active" | "started" => "in_progress".to_string(),
         _ => "pending".to_string(),
     }
 }

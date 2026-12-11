@@ -198,8 +198,7 @@ fn canonical_command(name: &str) -> &str {
 
 impl UI {
     pub fn new(verbose: bool) -> Self {
-        let color = crate::utils::is_tty_stdout()
-            && std::env::var_os("NO_COLOR").is_none();
+        let color = crate::utils::is_tty_stdout() && std::env::var_os("NO_COLOR").is_none();
         Self { color, verbose }
     }
 
@@ -342,9 +341,7 @@ impl UI {
             }
         }
         if !found {
-            self.warn(&format!(
-                "unknown command '{raw}' — run /help for the list"
-            ));
+            self.warn(&format!("unknown command '{raw}' — run /help for the list"));
         }
     }
 
@@ -406,21 +403,32 @@ impl UI {
     pub fn render(&self, text: &str) -> String {
         let mut s = text.to_string();
         // colored spans: [red]...[/red], [yellow], [green], [cyan], [bold]
-        for (tag, color) in [("red","31"),("green","32"),("yellow","33"),("cyan","36")] {
+        for (tag, color) in [
+            ("red", "31"),
+            ("green", "32"),
+            ("yellow", "33"),
+            ("cyan", "36"),
+        ] {
             let re = Regex::new(&format!(r"\[{}\](.*?)\[/{}\]", tag, tag)).unwrap();
             // manual replacement via closure capturing color code
             let code = color.to_string();
-            s = re.replace_all(&s, |caps: &regex::Captures| {
-                self.paint(&code, &caps[1])
-            }).to_string();
+            s = re
+                .replace_all(&s, |caps: &regex::Captures| self.paint(&code, &caps[1]))
+                .to_string();
         }
         let re_bold = Regex::new(r"\[bold\](.*?)\[/bold\]").unwrap();
-        s = re_bold.replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1])).to_string();
+        s = re_bold
+            .replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1]))
+            .to_string();
         // inline code and bold markdown
         let re_code = Regex::new(r"`([^`]+)`").unwrap();
-        s = re_code.replace_all(&s, |caps: &regex::Captures| self.cyan(&caps[1])).to_string();
+        s = re_code
+            .replace_all(&s, |caps: &regex::Captures| self.cyan(&caps[1]))
+            .to_string();
         let re_md = Regex::new(r"\*\*(.+?)\*\*").unwrap();
-        s = re_md.replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1])).to_string();
+        s = re_md
+            .replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1]))
+            .to_string();
         s
     }
 

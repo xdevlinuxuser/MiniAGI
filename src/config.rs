@@ -66,6 +66,20 @@ MiniAGI loads only the name, description, version, and measured reliability into
 Use the `skill` tool to read the full procedure, inspect archived versions, or record whether
 a run actually worked. Create skills with the `learn` tool.
 
+Browse the public skill repository and install a skill directly:
+
+```bash
+miniagi skills list --online
+miniagi skills list --offline
+miniagi skills download rust-release-tag
+```
+
+`list --online` includes `xdevlinuxuser/MiniAGI-Skills` as `official` and every
+fork that publishes an `index.json` on its default branch as `thirdparty`.
+`--source owner/name` selects a different repository, and `--force` archives the
+current body before replacing a locally modified skill. Downloads always use the
+network.
+
 Overwriting a skill archives the previous body under `versions/` and increments the version.
 Outcomes are stored in `stats.json` and appended to `logs/skill_runs.jsonl`, so reliability is
 a measured number rather than a guess.

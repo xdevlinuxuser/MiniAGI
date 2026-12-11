@@ -45,7 +45,10 @@ impl Tool for BashTool {
             None => ctx.app.cwd(),
         };
         if !cwd.exists() {
-            return ToolResult::fail(format!("Error: working directory does not exist: {}", cwd.display()));
+            return ToolResult::fail(format!(
+                "Error: working directory does not exist: {}",
+                cwd.display()
+            ));
         }
         let timeout = u64_arg(args, "timeout")
             .unwrap_or(ctx.app.config.shell_timeout)
@@ -60,11 +63,15 @@ impl Tool for BashTool {
         let err_path = std::env::temp_dir().join(format!("{stamp}.err"));
         let stdout = match File::create(&out_path) {
             Ok(file) => file,
-            Err(error) => return ToolResult::fail(format!("Error: cannot create temp file: {error}")),
+            Err(error) => {
+                return ToolResult::fail(format!("Error: cannot create temp file: {error}"))
+            }
         };
         let stderr = match File::create(&err_path) {
             Ok(file) => file,
-            Err(error) => return ToolResult::fail(format!("Error: cannot create temp file: {error}")),
+            Err(error) => {
+                return ToolResult::fail(format!("Error: cannot create temp file: {error}"))
+            }
         };
 
         let mut env = ctx.app.secrets.env_for_tools();

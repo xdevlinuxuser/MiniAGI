@@ -43,7 +43,10 @@ impl Tool for GlobTool {
             None => ctx.app.cwd(),
         };
         if !base.is_dir() {
-            return ToolResult::fail(format!("Error: base is not a directory: {}", base.display()));
+            return ToolResult::fail(format!(
+                "Error: base is not a directory: {}",
+                base.display()
+            ));
         }
         let limit = u64_arg(args, "limit").unwrap_or(200).max(1) as usize;
         let full = if Path::new(&pattern).is_absolute() {
@@ -67,7 +70,11 @@ impl Tool for GlobTool {
         }
         matches.sort_by_key(|a| std::cmp::Reverse(a.1));
         if matches.is_empty() {
-            return ToolResult::ok(format!("No files matched '{}' under {}", pattern, base.display()));
+            return ToolResult::ok(format!(
+                "No files matched '{}' under {}",
+                pattern,
+                base.display()
+            ));
         }
         let cwd = ctx.app.cwd();
         let lines: Vec<String> = matches
@@ -216,7 +223,10 @@ impl Tool for GrepTool {
                 let path = entry.path();
                 if let Some(include) = &include {
                     let relative = relpath(path, &base);
-                    let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy())
+                        .unwrap_or_default();
                     if !include.matches(&relative) && !include.matches(&name) {
                         continue;
                     }

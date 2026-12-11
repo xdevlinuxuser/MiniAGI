@@ -357,7 +357,12 @@ impl Provider for OpenAiCompatibleProvider {
         let choice = data
             .get("choices")
             .and_then(|choices| choices.get(0))
-            .ok_or_else(|| anyhow!("provider returned no choices: {}", truncate(&data.to_string(), 500)))?;
+            .ok_or_else(|| {
+                anyhow!(
+                    "provider returned no choices: {}",
+                    truncate(&data.to_string(), 500)
+                )
+            })?;
         let message = choice.get("message").cloned().unwrap_or_else(|| json!({}));
         let text = match message.get("content") {
             Some(Value::String(text)) => text.clone(),
@@ -384,7 +389,9 @@ impl Provider for OpenAiCompatibleProvider {
                         .get("id")
                         .and_then(|id| id.as_str())
                         .map(|id| id.to_string())
-                        .unwrap_or_else(|| format!("call_{}_{}", index, crate::utils::random_u32())),
+                        .unwrap_or_else(|| {
+                            format!("call_{}_{}", index, crate::utils::random_u32())
+                        }),
                     name,
                     arguments,
                     // Gemini 3 (via the OpenAI shim) returns `extra_content`
@@ -426,8 +433,9 @@ impl Provider for OpenAiCompatibleProvider {
 
 fn parse_arguments(value: Option<&Value>) -> Value {
     match value {
-        Some(Value::String(text)) => serde_json::from_str(text)
-            .unwrap_or_else(|_| json!({"__raw_arguments__": text})),
+        Some(Value::String(text)) => {
+            serde_json::from_str(text).unwrap_or_else(|_| json!({"__raw_arguments__": text}))
+        }
         Some(value @ Value::Object(_)) => value.clone(),
         Some(value) => json!({"__raw_arguments__": value}),
         None => json!({}),
@@ -503,7 +511,10 @@ impl AnthropicProvider {
                 }
                 if let Some(last) = converted.last_mut() {
                     if last.get("role").and_then(|role| role.as_str()) == Some("user") {
-                        if let Some(array) = last.get_mut("content").and_then(|value| value.as_array_mut()) {
+                        if let Some(array) = last
+                            .get_mut("content")
+                            .and_then(|value| value.as_array_mut())
+                        {
                             array.extend(blocks);
                             continue;
                         }
@@ -540,7 +551,10 @@ impl AnthropicProvider {
                 }
                 if let Some(last) = converted.last_mut() {
                     if last.get("role").and_then(|role| role.as_str()) == Some("user") {
-                        if let Some(array) = last.get_mut("content").and_then(|value| value.as_array_mut()) {
+                        if let Some(array) = last
+                            .get_mut("content")
+                            .and_then(|value| value.as_array_mut())
+                        {
                             array.extend(blocks);
                             index += 1;
                             continue;
@@ -763,9 +777,9 @@ impl CodexResponsesProvider {
                             "type": "input_text",
                             "text": "Image output from the tool results above. Inspect it and continue."
                         })];
-                        content.extend(images.iter().map(|image| {
-                            json!({"type": "input_image", "image_url": image.data_url()})
-                        }));
+                        content.extend(images.iter().map(
+                            |image| json!({"type": "input_image", "image_url": image.data_url()}),
+                        ));
                         items.push(json!({
                             "type": "message",
                             "role": "user",
@@ -797,9 +811,9 @@ impl CodexResponsesProvider {
                     if !message.content.trim().is_empty() {
                         content.push(json!({"type": "input_text", "text": message.content}));
                     }
-                    content.extend(message.images.iter().map(|image| {
-                        json!({"type": "input_image", "image_url": image.data_url()})
-                    }));
+                    content.extend(message.images.iter().map(
+                        |image| json!({"type": "input_image", "image_url": image.data_url()}),
+                    ));
                     if !content.is_empty() {
                         items.push(json!({
                             "type": "message",
@@ -833,7 +847,13 @@ impl CodexResponsesProvider {
             .collect()
     }
 
-    fn request(&self, system: &str, messages: &[Message], tools: &[Value], max_tokens: Option<u32>) -> Value {
+    fn request(
+        &self,
+        system: &str,
+        messages: &[Message],
+        tools: &[Value],
+        max_tokens: Option<u32>,
+    ) -> Value {
         let mut payload = json!({
             "model": self.model,
             "instructions": system,
@@ -898,7 +918,8 @@ impl CodexResponsesProvider {
                 None => {
                     // Some gateways answer with a plain JSON response instead of SSE.
                     if line.trim_start().starts_with('{') {
-                        let value: Value = serde_json::from_str(line.trim()).context("provider returned invalid JSON")?;
+                        let value: Value = serde_json::from_str(line.trim())
+                            .context("provider returned invalid JSON")?;
                         return Ok(parse_responses_object(&value));
                     }
                     continue;
@@ -955,12 +976,13 @@ impl CodexResponsesProvider {
                     .get("item_id")
                     .and_then(Value::as_str)
                     .map(str::to_string)
-                    .or_else(|| value.get("call_id").and_then(Value::as_str).map(str::to_string))
                     .or_else(|| {
                         value
-                            .get("output_index")
-                            .map(|index| index.to_string())
-                    });
+                            .get("call_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .or_else(|| value.get("output_index").map(|index| index.to_string()));
                 if let Some(key) = key {
                     if let Some(call) = pending.get_mut(&key) {
                         if let Some(delta) = value.get("delta").and_then(Value::as_str) {
@@ -976,11 +998,15 @@ impl CodexResponsesProvider {
                     .get("item_id")
                     .and_then(Value::as_str)
                     .map(str::to_string)
-                    .or_else(|| value.get("call_id").and_then(Value::as_str).map(str::to_string));
-                if let (Some(key), Some(arguments)) = (
-                    key,
-                    value.get("arguments").and_then(Value::as_str),
-                ) {
+                    .or_else(|| {
+                        value
+                            .get("call_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    });
+                if let (Some(key), Some(arguments)) =
+                    (key, value.get("arguments").and_then(Value::as_str))
+                {
                     if let Some(call) = pending.get_mut(&key) {
                         call.arguments = arguments.to_string();
                     }
@@ -1098,11 +1124,7 @@ fn item_key(item: &Value, event: &Value) -> String {
         .and_then(Value::as_str)
         .or_else(|| item.get("call_id").and_then(Value::as_str))
         .map(str::to_string)
-        .or_else(|| {
-            event
-                .get("output_index")
-                .map(|index| index.to_string())
-        })
+        .or_else(|| event.get("output_index").map(|index| index.to_string()))
         .unwrap_or_else(|| format!("item_{}", crate::utils::random_u32()))
 }
 
@@ -1203,7 +1225,10 @@ fn parse_responses_object(value: &Value) -> LlmResponse {
         for item in items {
             match item.get("type").and_then(Value::as_str) {
                 Some("message") => text.push_str(&message_text(item)),
-                kind if kind.map(|kind| kind.contains("function_call")).unwrap_or(false) => {
+                kind if kind
+                    .map(|kind| kind.contains("function_call"))
+                    .unwrap_or(false) =>
+                {
                     push_call(&mut tool_calls, item, None);
                 }
                 _ => {}
@@ -1384,7 +1409,10 @@ pub fn build_provider(
                 if provider_changed {
                     None
                 } else {
-                    config.base_url.clone().filter(|value| !value.trim().is_empty())
+                    config
+                        .base_url
+                        .clone()
+                        .filter(|value| !value.trim().is_empty())
                 }
             })
             .unwrap_or_default();
@@ -1401,7 +1429,10 @@ pub fn build_provider(
                 if provider_changed {
                     None
                 } else {
-                    config.model.clone().filter(|value| !value.trim().is_empty())
+                    config
+                        .model
+                        .clone()
+                        .filter(|value| !value.trim().is_empty())
                 }
             })
             .unwrap_or_else(|| "local-model".to_string());
@@ -1427,11 +1458,18 @@ pub fn build_provider(
             if provider_changed {
                 None
             } else {
-                config.base_url.clone().filter(|value| !value.trim().is_empty())
+                config
+                    .base_url
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
             }
         })
         .or_else(|| first_base_env(def, secrets))
-        .or_else(|| credential.as_ref().and_then(|credential| credential.base_url.clone()))
+        .or_else(|| {
+            credential
+                .as_ref()
+                .and_then(|credential| credential.base_url.clone())
+        })
         .unwrap_or_else(|| def.base_url.to_string());
 
     if base.is_empty() {
@@ -1456,7 +1494,10 @@ pub fn build_provider(
             if provider_changed {
                 None
             } else {
-                config.model.clone().filter(|value| !value.trim().is_empty())
+                config
+                    .model
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
             }
         })
         .unwrap_or_else(|| {
@@ -1557,7 +1598,6 @@ pub fn build_provider(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1596,10 +1636,7 @@ mod tests {
 
         let anthropic = AnthropicProvider::convert_messages(std::slice::from_ref(&message));
         assert_eq!(anthropic[0]["role"], "user");
-        assert_eq!(
-            anthropic[0]["content"][0]["content"][1]["type"],
-            "image"
-        );
+        assert_eq!(anthropic[0]["content"][0]["content"][1]["type"], "image");
 
         let codex = CodexResponsesProvider::convert_messages(&[message]);
         assert_eq!(codex[0]["type"], "function_call_output");
