@@ -163,6 +163,107 @@ fn bash_tool_runs_commands() {
 }
 
 #[test]
+fn custom_tool_created_mid_run_is_callable_immediately() {
+    let temp = TempDir::new().unwrap();
+    let provider: Arc<dyn Provider> = Arc::new(MockProvider::new(vec![
+        MockItem::Calls {
+            text: String::new(),
+            calls: vec![call(
+                "tool",
+                json!({
+                    "action": "create",
+                    "name": "echo-arg",
+                    "description": "Echo one argument",
+                    "command": "printf 'hello %s' {{who}}",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"who": {"type": "string"}},
+                        "required": ["who"]
+                    },
+                    "mutating": false
+                }),
+            )],
+        },
+        MockItem::Calls {
+            text: String::new(),
+            calls: vec![call("echo-arg", json!({"who": "world"}))],
+        },
+        MockItem::Text("Custom tool worked.".to_string()),
+    ]));
+    let app = build_app(temp.path(), provider, "full", false);
+    let mut agent = new_agent(app.clone());
+
+    agent.run("Create a custom tool and call it.").unwrap();
+
+    assert!(temp.path().join("home/TOOLS/echo-arg.json").exists());
+    let results: Vec<&str> = agent
+        .messages()
+        .iter()
+        .filter(|message| message.role == "tool")
+        .map(|message| message.content.as_str())
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert!(results[0].contains("Created custom tool 'echo-arg'"));
+    assert!(results[1].contains("hello world"), "{}", results[1]);
+}
+
+#[test]
+fn always_learning_records_a_recovered_failure() {
+    let temp = TempDir::new().unwrap();
+    let provider: Arc<dyn Provider> = Arc::new(MockProvider::new(vec![
+        MockItem::Calls {
+            text: String::new(),
+            calls: vec![call("bash", json!({"command": "exit 7"}))],
+        },
+        MockItem::Calls {
+            text: String::new(),
+            calls: vec![call("bash", json!({"command": "echo recovered"}))],
+        },
+        MockItem::Text("The first command failed; the second succeeded.".to_string()),
+    ]));
+    let app = build_app(temp.path(), provider, "full", false);
+    let lessons_at_start = app.lessons.count();
+    let mut agent = new_agent(app.clone());
+
+    agent
+        .run("Run a command, recover from the failure, and report.")
+        .unwrap();
+
+    let lessons = app.lessons.list();
+    assert_eq!(lessons.len(), lessons_at_start + 1);
+    let lesson = lessons
+        .iter()
+        .find(|lesson| lesson.kind == "failure-recovery")
+        .expect("a failure-recovery lesson was recorded");
+    assert!(lesson.title.contains("bash"));
+    assert!(lesson.body.contains("recovered"));
+    assert_eq!(lesson.source, agent.session().meta.id);
+    assert!(app.lessons.dir().join("LESSONS.md").exists());
+}
+
+#[test]
+fn lessons_are_injected_into_the_system_prompt() {
+    let temp = TempDir::new().unwrap();
+    let provider: Arc<dyn Provider> = Arc::new(MockProvider::text("ok"));
+    let app = build_app(temp.path(), provider, "full", false);
+    app.lessons
+        .add(
+            "Prefer --all-targets when testing",
+            "Integration tests live in tests/ and only run with --all-targets.",
+            "procedure",
+            vec!["rust".to_string()],
+            4,
+            "test",
+        )
+        .unwrap();
+
+    let messages = vec![miniagi::session::Message::user("run the rust tests")];
+    let prompt = build_system_prompt(&app, &messages, "", 0);
+    assert!(prompt.contains("LESSONS LEARNED"));
+    assert!(prompt.contains("--all-targets"));
+}
+
+#[test]
 fn secrets_are_redacted_from_tool_output() {
     let temp = TempDir::new().unwrap();
     let home = temp.path().join("home");
@@ -654,6 +755,38 @@ fn system_prompt_injects_world_plans_and_capabilities() {
     assert!(prompt.contains("finish the integration"));
     assert!(prompt.contains("# WORLD MODEL"));
     assert!(prompt.contains("# CAPABILITIES ON THIS MACHINE"));
+}
+
+#[test]
+fn data_tools_are_registered_and_work() {
+    let temp = TempDir::new().unwrap();
+    let provider: Arc<dyn Provider> = Arc::new(MockProvider::text("ok"));
+    let app = build_app(temp.path(), provider, "full", false);
+    let ctx = ToolContext::new(app.clone(), Arc::new(Mutex::new(Vec::new())));
+
+    for name in [
+        "json", "text", "regex", "diff", "hash", "encode", "math", "random",
+    ] {
+        assert!(app.tools.get(name).is_some(), "{name} is registered");
+    }
+
+    let json_tool = app.tools.get("json").unwrap();
+    let result = json_tool.run(
+        &json!({"data": "{\"a\":{\"b\":42}}", "pointer": "a.b"}),
+        &ctx,
+    );
+    assert!(result.ok, "{}", result.output);
+    assert!(result.output.contains("42"));
+
+    let math_tool = app.tools.get("math").unwrap();
+    let result = math_tool.run(&json!({"expression": "(2+3)*sqrt(16)"}), &ctx);
+    assert!(result.ok, "{}", result.output);
+    assert!(result.output.contains("20"));
+
+    let encode_tool = app.tools.get("encode").unwrap();
+    let result = encode_tool.run(&json!({"action": "base64", "text": "hello"}), &ctx);
+    assert!(result.ok, "{}", result.output);
+    assert_eq!(result.output.trim(), "aGVsbG8=");
 }
 
 #[test]

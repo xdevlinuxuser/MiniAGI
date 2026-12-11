@@ -282,6 +282,21 @@ and try a different approach.",
             self.emit(Event::Warning(format!("could not save session: {error}")));
         }
 
+        // Deterministic learning runs after every top-level session, whether or
+        // not the model chose to reflect. It only writes lessons when the
+        // transcript contains real evidence.
+        if self.depth == 0 && !interrupt::cancelled() {
+            let learn = learning::always_learn(
+                &self.app,
+                &self.session.messages,
+                &final_text,
+                &self.session.meta.id,
+            );
+            if learn.created > 0 {
+                self.emit(Event::Reflection(format!("learned: {}", learn.summary())));
+            }
+        }
+
         if self.depth == 0
             && self.auto_reflect
             && self.app.config.auto_reflect
@@ -327,10 +342,11 @@ and try a different approach.",
         let Some(tool) = self.app.tools.get(&call.name) else {
             return ToolResult::fail(format!("Error: unknown tool '{}'.", call.name));
         };
-        let (allowed, reason) =
-            self.app
-                .permissions
-                .check(&call.name, &call.arguments, tool.mutating());
+        let (allowed, reason) = self.app.permissions.check(
+            &call.name,
+            &call.arguments,
+            tool.mutating_for(&call.arguments),
+        );
         if !allowed {
             return ToolResult::fail(format!("Permission denied: {reason}"));
         }

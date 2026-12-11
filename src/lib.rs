@@ -9,6 +9,7 @@ pub mod goals;
 pub mod history;
 pub mod interrupt;
 pub mod learning;
+pub mod lessons;
 pub mod llm;
 pub mod memory;
 pub mod models;

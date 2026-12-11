@@ -17,6 +17,7 @@ use crate::evaluate;
 use crate::goals::{Goal, GoalsStore};
 use crate::history;
 use crate::learning;
+use crate::lessons::LessonStore;
 use crate::llm::{build_provider, MockItem, MockProvider, Provider};
 use crate::memory::MemoryStore;
 use crate::models::{self, ModelCache};
@@ -120,6 +121,11 @@ enum Command {
         #[command(subcommand)]
         action: MemoryAction,
     },
+    /// Inspect, search, or edit durable lessons learned from sessions.
+    Lessons {
+        #[command(subcommand)]
+        action: LessonsAction,
+    },
     /// Inspect or create skills.
     Skills {
         #[command(subcommand)]
@@ -190,7 +196,7 @@ enum Command {
     },
     /// Run a scripted offline demo with a mock model.
     Demo,
-    /// Run honest self-checks of memory, plans, skills, tools, and world model.
+    /// Run honest self-checks of memory, plans, skills, lessons, tools, and world model.
     Eval {
         /// Also send a tiny request to the model provider.
         #[arg(long)]
@@ -280,6 +286,45 @@ enum MemoryAction {
     },
     Forget {
         id: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum LessonsAction {
+    /// List recorded lessons, newest first.
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Search lessons by relevance.
+    Search {
+        #[arg(required = true, num_args = 1..)]
+        query: Vec<String>,
+        #[arg(long, default_value_t = 8)]
+        limit: usize,
+    },
+    /// Show one lesson in full.
+    Show { id: String },
+    /// Record a lesson manually.
+    Add {
+        #[arg(required = true, num_args = 1..)]
+        title: Vec<String>,
+        /// Actionable rule and the evidence behind it.
+        #[arg(long)]
+        body: Option<String>,
+        #[arg(long, default_value = "observation")]
+        kind: String,
+        #[arg(long)]
+        tags: Option<String>,
+        #[arg(long, default_value_t = 3)]
+        importance: u8,
+    },
+    /// Remove one lesson.
+    Remove { id: String },
+    /// Remove every lesson.
+    Clear {
+        #[arg(long)]
+        confirm: bool,
     },
 }
 
@@ -462,6 +507,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Doctor { ping }) => cmd_doctor(&options, ping),
         Some(Command::Tools) => cmd_tools(&options),
         Some(Command::Memory { action }) => cmd_memory(&options, action),
+        Some(Command::Lessons { action }) => cmd_lessons(&options, action),
         Some(Command::Skills { action }) => cmd_skills(&options, action),
         Some(Command::Goals { action }) => cmd_goals(&options, action),
         Some(Command::World { action }) => cmd_world(&options, &action),
@@ -582,7 +628,7 @@ fn build_app_with(
     let skills = Arc::new(SkillStore::new(&options.home));
     let goals = Arc::new(GoalsStore::new(&options.home.join("GOALS.md")));
     let sessions = SessionStore::new(&options.home);
-    let tools = ToolRegistry::build();
+    let tools = ToolRegistry::build().with_custom(&options.home);
     let app = Arc::new(App::new(
         options.home.clone(),
         options.cwd.clone(),
@@ -1118,6 +1164,36 @@ fn handle_slash(
                         );
                     }
                     None => ui.warn(&format!("skill '{rest}' not found")),
+                }
+            }
+        }
+        "/lessons" | "/lesson" => {
+            if rest.is_empty() {
+                let lessons = app.lessons.list();
+                if lessons.is_empty() {
+                    ui.out("No lessons recorded yet.");
+                }
+                for lesson in lessons.into_iter().take(20) {
+                    println!(
+                        "[{}] {:<17} imp {} seen {}  {}",
+                        lesson.kind,
+                        lesson.id,
+                        lesson.importance,
+                        lesson.seen,
+                        truncate(&lesson.title, 100)
+                    );
+                }
+            } else {
+                let found = app.lessons.search(rest, 8);
+                if found.is_empty() {
+                    ui.out(&format!("No lessons matching '{rest}'."));
+                }
+                for lesson in found {
+                    println!(
+                        "[{}] {} (importance {}, seen {})",
+                        lesson.kind, lesson.title, lesson.importance, lesson.seen
+                    );
+                    println!("  {}", truncate(&lesson.body.replace('\n', " "), 240));
                 }
             }
         }
@@ -1819,6 +1895,107 @@ fn cmd_memory(options: &Options, action: MemoryAction) -> Result<()> {
                     println!("Forgot {}: {}", entry.id, entry.text);
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ lessons
+fn cmd_lessons(options: &Options, action: LessonsAction) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    let lessons = LessonStore::new(&options.home);
+    lessons
+        .ensure()
+        .context("could not create LESSONS directory")?;
+    match action {
+        LessonsAction::List { limit } => {
+            let list = lessons.list();
+            if list.is_empty() {
+                println!(
+                    "No lessons yet. They are recorded automatically after sessions \
+with real evidence."
+                );
+            } else {
+                println!("{} lesson(s):", list.len());
+            }
+            for lesson in list.into_iter().take(limit) {
+                println!(
+                    "  [{}] {:<17} imp {} seen {}  {}",
+                    lesson.kind,
+                    lesson.id,
+                    lesson.importance,
+                    lesson.seen,
+                    truncate(&lesson.title, 100)
+                );
+            }
+        }
+        LessonsAction::Search { query, limit } => {
+            let query = query.join(" ");
+            let results = lessons.search(&query, limit);
+            if results.is_empty() {
+                println!("No matching lessons.");
+            }
+            for lesson in results {
+                println!(
+                    "[{}] {} (importance {}, seen {})",
+                    lesson.kind, lesson.title, lesson.importance, lesson.seen
+                );
+                println!("  {}", truncate(&lesson.body.replace('\n', " "), 240));
+            }
+        }
+        LessonsAction::Show { id } => match lessons.get(&id) {
+            Some(lesson) => {
+                println!("{} · {}", lesson.title, lesson.id);
+                println!(
+                    "kind: {} · importance: {} · seen: {} · created: {} · updated: {}",
+                    lesson.kind, lesson.importance, lesson.seen, lesson.created, lesson.updated
+                );
+                println!("source: {}", lesson.source);
+                if !lesson.tags.is_empty() {
+                    println!("tags: {}", lesson.tags.join(", "));
+                }
+                println!();
+                println!("{}", lesson.body.trim());
+            }
+            None => println!("No lesson matched '{id}'."),
+        },
+        LessonsAction::Add {
+            title,
+            body,
+            kind,
+            tags,
+            importance,
+        } => {
+            let tags: Vec<String> = tags
+                .unwrap_or_default()
+                .split(',')
+                .map(|tag| tag.trim().to_string())
+                .filter(|tag| !tag.is_empty())
+                .collect();
+            let body =
+                body.unwrap_or_else(|| "(recorded from the CLI; no evidence body)".to_string());
+            let (lesson, created) =
+                lessons.add(&title.join(" "), &body, &kind, tags, importance, "cli")?;
+            println!(
+                "{} lesson {}: {}",
+                if created { "Recorded" } else { "Reinforced" },
+                lesson.id,
+                lesson.title
+            );
+        }
+        LessonsAction::Remove { id } => {
+            if lessons.remove(&id)? {
+                println!("Removed lesson '{id}'.");
+            } else {
+                println!("No lesson matched '{id}'.");
+            }
+        }
+        LessonsAction::Clear { confirm } => {
+            if !confirm {
+                bail!("refusing to clear every lesson without --confirm");
+            }
+            let removed = lessons.clear()?;
+            println!("Removed {removed} lesson(s).");
         }
     }
     Ok(())

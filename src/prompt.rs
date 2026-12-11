@@ -20,6 +20,7 @@ pub fn build_system_prompt(
         .map(|message| message.content.clone())
         .unwrap_or_default();
     let memory = app.memory.prompt_block(&query, 18, 6000);
+    let lessons = app.lessons.prompt_block(&query, 6, 2200);
     let skills = app.skills.index_text(5000);
     let goals = app.goals.prompt_block();
     let cwd = app.cwd();
@@ -73,6 +74,7 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 {context_summary}\n\
 # WORLD MODEL (live environment)\n{world}\n\n\
 # CAPABILITIES ON THIS MACHINE\n{capabilities}\n\n\
+# LESSONS LEARNED\n{lessons}\n\n\
 # LONG-TERM MEMORY\n{memory}\n\n\
 # AVAILABLE SKILLS\n{skills}\n\n\
 # HOW TO ACT\n\
@@ -83,8 +85,9 @@ Be direct, verify claims with tools, and finish the task.\n\n\
 - To defer work that should happen later (a deploy to check, a retry, a reminder to yourself), use the schedule tool. `miniagi watch` runs due triggers in a fresh session; do not busy-wait or sleep in a loop instead.\n\
 - The world model below is captured from this machine. Refresh it with the world tool when the environment may have changed, and use it to reason about consequences before you act.\n\
 - Check the capability block before promising a task. If something is unavailable, say so and offer the closest thing that is.\n\
-- Verify changes by running tests or reading the result. If something fails, inspect the error, fix the cause, and record the lesson with learn.\n\
-- When you learn something durable, use remember. When you solve a repeatable task, use learn to save a skill.\n\
+- Verify changes by running tests or reading the result. If something fails, inspect the error and fix the cause; the automatic lesson pass records recovered failures after the session.\n\
+- Consult LESSONS LEARNED before repeating work. Use the lesson tool to search, add, or remove rules when you learn something durable the automatic pass would miss.\n\
+- When you learn a fact, use remember. When you solve a repeatable task, use learn to save a skill. When a shell command is the right reusable tool, create a persistent custom tool with the tool tool instead of rewriting the same command.\n\
 - Never print or transmit values from SECRETS.md. They are redacted automatically.\n\
 - Do not modify SOUL.md or AGENTS.md without asking the user.\n\
 - If you have enough information, answer without calling a tool. If the task needs action, act.\n\

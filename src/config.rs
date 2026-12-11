@@ -300,7 +300,9 @@ pub fn resolve_home(explicit: Option<&Path>) -> PathBuf {
 /// Create the home layout. Secrets, memory, and goals are never overwritten.
 pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
     let mut changed = Vec::new();
-    for sub in ["sessions", "history", "logs", "SKILLS", "state", "TOOLS"] {
+    for sub in [
+        "sessions", "history", "logs", "SKILLS", "state", "TOOLS", "LESSONS",
+    ] {
         let path = home.join(sub);
         if !path.exists() {
             fs::create_dir_all(&path)?;
@@ -347,6 +349,12 @@ pub fn ensure_home(home: &Path, force: bool) -> io::Result<Vec<PathBuf>> {
         changed.push(tools_readme);
     }
 
+    let lessons_readme = home.join("LESSONS").join("README.md");
+    if !lessons_readme.exists() || force {
+        atomic_write(&lessons_readme, crate::lessons::LESSONS_README)?;
+        changed.push(lessons_readme);
+    }
+
     for (slug, content) in DEFAULT_SKILLS {
         let directory = home.join("SKILLS").join(slug);
         if !directory.exists() {
@@ -388,6 +396,7 @@ pub fn home_paths(home: &Path) -> Vec<PathBuf> {
         "memory.jsonl",
         "SKILLS",
         "TOOLS",
+        "LESSONS",
         "sessions",
         "history",
         "logs",

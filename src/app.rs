@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::Config;
 use crate::goals::GoalsStore;
+use crate::lessons::LessonStore;
 use crate::llm::Provider;
 use crate::memory::MemoryStore;
 use crate::permissions::PermissionManager;
@@ -27,6 +28,7 @@ pub struct App {
     pub sessions: SessionStore,
     pub world: Arc<WorldModel>,
     pub plans: Arc<PlanStore>,
+    pub lessons: Arc<LessonStore>,
 }
 
 impl App {
@@ -46,6 +48,7 @@ impl App {
     ) -> Self {
         let world = Arc::new(WorldModel::new(&home));
         let plans = Arc::new(PlanStore::new(&home));
+        let lessons = Arc::new(LessonStore::new(&home));
         Self {
             home,
             cwd: Mutex::new(cwd),
@@ -60,6 +63,7 @@ impl App {
             sessions,
             world,
             plans,
+            lessons,
         }
     }
 

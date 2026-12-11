@@ -2,7 +2,7 @@
 # MiniAGI Installer (precompiled release binary)
 # Usage:
 #   curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
-#   MINIAGI_VERSION=v3.0.0 bash install.sh
+#   MINIAGI_VERSION=v3.1.0 bash install.sh
 #   MINIAGI_INSTALL_DIR="$HOME/bin" bash install.sh
 
 set -euo pipefail

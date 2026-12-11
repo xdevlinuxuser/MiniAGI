@@ -3,15 +3,20 @@ pub mod base;
 mod bash;
 mod capability;
 mod custom;
+mod data_tools;
 mod desktop;
+mod exec;
 mod files;
 mod goal;
+mod http_tools;
+mod lesson_tool;
 mod media;
 mod memory_tools;
 mod plan_tool;
 mod schedule;
 mod search;
 mod skill_tools;
+mod system_tools;
 mod task;
 mod time;
 mod todo;
@@ -64,6 +69,28 @@ impl ToolRegistry {
                 Arc::new(skill_tools::LearnTool),
                 Arc::new(goal::GoalTool),
                 Arc::new(custom::ToolTool),
+                Arc::new(data_tools::JsonTool),
+                Arc::new(data_tools::TextTool),
+                Arc::new(data_tools::RegexTool),
+                Arc::new(data_tools::DiffTool),
+                Arc::new(data_tools::HashTool),
+                Arc::new(data_tools::EncodeTool),
+                Arc::new(data_tools::MathTool),
+                Arc::new(data_tools::RandomTool),
+                Arc::new(system_tools::ProcessTool),
+                Arc::new(system_tools::KillTool),
+                Arc::new(system_tools::NetworkTool),
+                Arc::new(system_tools::PackageTool),
+                Arc::new(system_tools::ArchiveTool),
+                Arc::new(system_tools::ClipboardTool),
+                Arc::new(system_tools::NotifyTool),
+                Arc::new(system_tools::OpenTool),
+                Arc::new(system_tools::WaitTool),
+                Arc::new(system_tools::GitTool),
+                Arc::new(system_tools::DocumentTool),
+                Arc::new(http_tools::HttpTool),
+                Arc::new(http_tools::DownloadTool),
+                Arc::new(lesson_tool::LessonTool),
             ],
             custom: RwLock::new(Vec::new()),
         }
@@ -79,7 +106,10 @@ impl ToolRegistry {
     /// Returns the number of tools loaded.
     pub fn reload_custom(&self, home: &Path) -> usize {
         let loaded = custom::load_all(home, |name| self.is_builtin(name));
-        let mut guard = self.custom.write().unwrap_or_else(|error| error.into_inner());
+        let mut guard = self
+            .custom
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         *guard = loaded;
         guard.len()
     }
@@ -113,10 +143,7 @@ impl ToolRegistry {
         if wanted.is_empty() {
             return None;
         }
-        if let Some(tool) = custom
-            .iter()
-            .find(|tool| normalize(tool.name()) == wanted)
-        {
+        if let Some(tool) = custom.iter().find(|tool| normalize(tool.name()) == wanted) {
             return Some(tool.clone());
         }
         for tool in &self.builtins {

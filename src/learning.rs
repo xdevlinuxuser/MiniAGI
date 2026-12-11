@@ -1,6 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 
 use crate::app::App;
 use crate::session::Message;
@@ -179,17 +180,29 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
         }
         let mut tags = item.tags.clone();
         tags.push("lesson".to_string());
-        if app
+        let memory_ok = app
             .memory
             .add_typed(
                 &text,
-                tags,
+                tags.clone(),
                 item.importance.clamp(1, 5),
                 "reflection",
                 "reflective",
             )
-            .is_ok()
-        {
+            .is_ok();
+        let title = format!("Reflection: {}", truncate(&text, 90));
+        let lesson_ok = app
+            .lessons
+            .add(
+                &title,
+                &text,
+                "reflection",
+                tags,
+                item.importance.clamp(1, 5),
+                "reflection",
+            )
+            .is_ok();
+        if memory_ok || lesson_ok {
             report.lessons += 1;
         }
     }
@@ -241,6 +254,391 @@ Never store secrets, tokens, passwords, file contents, or transient noise. If no
 fn log_reflection(app: &App, value: &serde_json::Value) -> Result<()> {
     crate::utils::append_jsonl(&app.home.join("logs").join("reflections.jsonl"), value)
         .context("could not write reflection log")
+}
+
+// ------------------------------------------------------- always-on learning
+
+#[derive(Debug, Default, Clone)]
+struct ToolRun {
+    name: String,
+    arguments: String,
+    output: String,
+    ok: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct LearnReport {
+    pub tool_calls: usize,
+    pub failures: usize,
+    pub recovered: usize,
+    pub created: usize,
+    pub reinforced: usize,
+}
+
+impl LearnReport {
+    pub fn summary(&self) -> String {
+        let mut parts = vec![format!("{} tool calls", self.tool_calls)];
+        if self.failures > 0 {
+            parts.push(format!("{} failures", self.failures));
+        }
+        if self.recovered > 0 {
+            parts.push(format!("{} recovered", self.recovered));
+        }
+        if self.created + self.reinforced > 0 {
+            parts.push(format!(
+                "{} new / {} reinforced lessons",
+                self.created, self.reinforced
+            ));
+        }
+        parts.join(", ")
+    }
+}
+
+/// The deterministic learning pass. It runs after every top-level session,
+/// regardless of whether the model chose to reflect, and records lessons only
+/// when the transcript contains real evidence: a failure that was recovered, a
+/// user correction, or a reusable tool/procedure that actually succeeded.
+pub fn always_learn(
+    app: &App,
+    messages: &[Message],
+    final_text: &str,
+    session_id: &str,
+) -> LearnReport {
+    let _ = app.lessons.ensure();
+    let mut report = LearnReport::default();
+    if messages.is_empty() {
+        return report;
+    }
+
+    let mut outputs: HashMap<String, (String, bool)> = HashMap::new();
+    for message in messages {
+        if message.role == "tool" {
+            if let Some(id) = &message.tool_call_id {
+                let ok = tool_output_ok(&message.content);
+                outputs.insert(id.clone(), (message.content.clone(), ok));
+            }
+        }
+    }
+
+    let mut runs: Vec<ToolRun> = Vec::new();
+    for message in messages {
+        for call in &message.tool_calls {
+            if let Some((output, ok)) = outputs.get(&call.id) {
+                runs.push(ToolRun {
+                    name: call.name.clone(),
+                    arguments: truncate(&call.arguments.to_string(), 600),
+                    output: app.secrets.redact(output),
+                    ok: *ok,
+                });
+            }
+        }
+    }
+    report.tool_calls = runs.len();
+    report.failures = runs.iter().filter(|run| !run.ok).count();
+
+    // 1. Failure -> later success with the same tool is the strongest signal.
+    let mut recorded = 0usize;
+    for (index, run) in runs.iter().enumerate() {
+        if run.ok {
+            continue;
+        }
+        let recovery = runs
+            .iter()
+            .skip(index + 1)
+            .find(|later| later.name == run.name && later.ok);
+        let Some(recovery) = recovery else {
+            continue;
+        };
+        if recorded >= 3 {
+            break;
+        }
+        report.recovered += 1;
+        let error = first_line(&run.output);
+        let title = format!(
+            "Recover from {} failure: {}",
+            run.name,
+            truncate(&error, 90)
+        );
+        let body = format!(
+            "A `{}` call failed with:\n{}\n\nA later `{}` call succeeded with arguments:\n{}\n\n\
+Read the error and change the approach instead of retrying the same call. This is the \
+recovered pattern.",
+            run.name,
+            truncate(&run.output, 900),
+            recovery.name,
+            truncate(&recovery.arguments, 600)
+        );
+        record(
+            app,
+            &mut report,
+            &title,
+            &body,
+            "failure-recovery",
+            vec![run.name.clone(), "recovery".to_string()],
+            4,
+            session_id,
+        );
+        recorded += 1;
+    }
+
+    // 2. Explicit user corrections and constraints are binding.
+    if let Some(user) = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .map(|message| message.content.trim())
+        .filter(|text| !text.is_empty())
+    {
+        let lower = user.to_ascii_lowercase();
+        let correction = [
+            "actually",
+            "not what",
+            "instead",
+            "don't ",
+            "do not ",
+            "stop ",
+            "wrong",
+            "i said",
+            "should have",
+            "from now on",
+            "always ",
+            "never ",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker))
+            || lower.starts_with("no,")
+            || lower.starts_with("no ")
+            || lower.starts_with("nope");
+        if correction && user.chars().count() <= 700 {
+            let title = format!("User correction: {}", truncate(user, 100));
+            let body = format!(
+                "The user corrected or constrained the work:\n\n> {}\n\nAssistant response:\n{}\n\n\
+Treat this as binding for similar future work. Verify the premise before acting instead of \
+repeating the corrected behavior.",
+                truncate(&app.secrets.redact(user), 600),
+                truncate(&app.secrets.redact(final_text), 600)
+            );
+            record(
+                app,
+                &mut report,
+                &title,
+                &body,
+                "correction",
+                vec!["user".to_string(), "correction".to_string()],
+                4,
+                session_id,
+            );
+        }
+    }
+
+    // 3. Tools and skills the agent created are durable capabilities.
+    for run in &runs {
+        if !run.ok {
+            continue;
+        }
+        let Ok(args) = serde_json::from_str::<serde_json::Value>(&run.arguments) else {
+            continue;
+        };
+        let action = args
+            .get("action")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if run.name == "tool" && action == "create" {
+            if let Some(name) = args.get("name").and_then(serde_json::Value::as_str) {
+                let description = args
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("custom tool");
+                record(
+                    app,
+                    &mut report,
+                    &format!("Custom tool available: {name}"),
+                    &format!(
+                        "The agent created a reusable custom tool `{name}`: {description}\n\n\
+Call it by name, or manage it with the `tool` tool. It lives in ~/.miniagi/TOOLS.",
+                    ),
+                    "procedure",
+                    vec!["tool".to_string(), "custom".to_string()],
+                    3,
+                    session_id,
+                );
+            }
+        }
+        if run.name == "learn" {
+            let kind = args
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("skill");
+            if kind == "skill" {
+                if let Some(name) = args.get("name").and_then(serde_json::Value::as_str) {
+                    record(
+                        app,
+                        &mut report,
+                        &format!("Skill available: {name}"),
+                        &format!(
+                            "A reusable skill `{name}` was captured successfully. Load it with the \
+`skill` tool before repeating this kind of work."
+                        ),
+                        "procedure",
+                        vec!["skill".to_string()],
+                        3,
+                        session_id,
+                    );
+                }
+            } else if let Some(text) = args.get("text").and_then(serde_json::Value::as_str) {
+                let text = app.secrets.redact(text);
+                record(
+                    app,
+                    &mut report,
+                    &format!("Agent note: {}", truncate(&first_line(&text), 90)),
+                    &text,
+                    kind,
+                    vec!["agent".to_string()],
+                    3,
+                    session_id,
+                );
+            }
+        }
+        if run.name == "skill" && action == "record" {
+            let success = args
+                .get("success")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true);
+            let name = args
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown");
+            let note = args
+                .get("note")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if !success {
+                record(
+                    app,
+                    &mut report,
+                    &format!("Skill failed: {name}"),
+                    &format!(
+                        "Using skill `{name}` failed. Note from the run:\n{}\n\n\
+Inspect the skill and its evidence before trusting it again; update it if the world changed.",
+                        truncate(&app.secrets.redact(note), 600)
+                    ),
+                    "failure-recovery",
+                    vec!["skill".to_string(), "failure".to_string()],
+                    4,
+                    session_id,
+                );
+            }
+        }
+    }
+
+    // 4. A successful, non-trivial tool sequence is a reusable approach.
+    if report.created == 0 && report.reinforced == 0 && runs.len() >= 5 && report.failures == 0 {
+        let user = messages
+            .iter()
+            .rev()
+            .find(|message| message.role == "user")
+            .map(|message| message.content.trim())
+            .unwrap_or_default();
+        if user.chars().count() >= 80 {
+            let tools: Vec<String> = runs.iter().map(|run| run.name.clone()).collect();
+            let headline = first_line(user);
+            let title = format!("Working approach: {}", truncate(&headline, 90));
+            let body = format!(
+                "A non-trivial request completed without tool failures using this sequence:\n\
+{}\n\nFinal answer:\n{}\n\nReuse this tool order when the task is similar, and verify it \
+still applies before assuming.",
+                tools
+                    .iter()
+                    .map(|tool| format!("- {tool}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                truncate(&app.secrets.redact(final_text), 700)
+            );
+            record(
+                app,
+                &mut report,
+                &title,
+                &body,
+                "procedure",
+                vec!["workflow".to_string()],
+                2,
+                session_id,
+            );
+        }
+    }
+
+    // Always leave a durable trace of what the pass saw, even when no lesson
+    // crossed the evidence threshold.
+    let _ = crate::utils::append_jsonl(
+        &app.home
+            .join(crate::lessons::LESSON_DIR)
+            .join("sessions.jsonl"),
+        &json!({
+            "ts": now_iso(),
+            "session": session_id,
+            "messages": messages.len(),
+            "tool_calls": report.tool_calls,
+            "failures": report.failures,
+            "recovered": report.recovered,
+            "created": report.created,
+            "reinforced": report.reinforced,
+        }),
+    );
+    report
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record(
+    app: &App,
+    report: &mut LearnReport,
+    title: &str,
+    body: &str,
+    kind: &str,
+    tags: Vec<String>,
+    importance: u8,
+    source: &str,
+) {
+    match app.lessons.add(title, body, kind, tags, importance, source) {
+        Ok((_, true)) => report.created += 1,
+        Ok((_, false)) => report.reinforced += 1,
+        Err(_) => {}
+    }
+}
+
+fn tool_output_ok(output: &str) -> bool {
+    let trimmed = output.trim_start();
+    if trimmed.starts_with("Error:")
+        || trimmed.starts_with("Permission denied:")
+        || trimmed.contains("timed_out:")
+        || trimmed.starts_with("cancelled by user")
+    {
+        return false;
+    }
+    if let Some(rest) = trimmed.strip_prefix("exit_code: ") {
+        if !rest.starts_with('0') {
+            return false;
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("HTTP ") {
+        if let Some(code) = rest
+            .split_whitespace()
+            .next()
+            .and_then(|code| code.parse::<u16>().ok())
+        {
+            if code >= 400 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn first_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("unknown error")
+        .to_string()
 }
 
 #[derive(Debug, Default, Deserialize)]

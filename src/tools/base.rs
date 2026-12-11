@@ -61,6 +61,14 @@ pub trait Tool: Send + Sync {
     fn mutating(&self) -> bool {
         false
     }
+
+    /// Per-call mutation check. Tools whose read-only actions are common
+    /// (git status, package search, http GET) override this so permission
+    /// modes gate only the actions that actually change state.
+    fn mutating_for(&self, _args: &Value) -> bool {
+        self.mutating()
+    }
+
     fn run(&self, args: &Value, ctx: &ToolContext) -> ToolResult;
 
     fn schema(&self) -> Value {
@@ -81,7 +89,9 @@ pub fn string_arg(args: &Value, key: &str) -> Option<String> {
 pub fn required_string(args: &Value, key: &str) -> Result<String, ToolResult> {
     match string_arg(args, key) {
         Some(value) if !value.trim().is_empty() => Ok(value),
-        _ => Err(ToolResult::fail(format!("Error: missing required string argument '{key}'"))),
+        _ => Err(ToolResult::fail(format!(
+            "Error: missing required string argument '{key}'"
+        ))),
     }
 }
 

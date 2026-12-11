@@ -47,7 +47,7 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   processes.
 - **Honest self-evaluation.** `miniagi eval` exercises the real memory, plan, skill, tool,
   and world-model paths in throwaway directories and logs the result.
-- **Small and legible.** Around 16k lines of straightforward Rust across 27 top-level modules.
+- **Small and legible.** Around 21k lines of straightforward Rust across 29 top-level modules.
 - **Provider agnostic.** 40+ providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
   OpenCode Zen/Go, Ollama, and any OpenAI-compatible endpoint.
@@ -100,6 +100,8 @@ This creates `~/.miniagi`:
 | `MEMORY.md` + `memory.jsonl` | Long-term memory (human-readable + source of truth) |
 | `GOALS.md` | Persistent goals used by autopilot |
 | `SKILLS/` | Procedural knowledge, one `SKILL.md` per skill, with `versions/` and `stats.json` |
+| `TOOLS/` | Persistent custom tools the agent writes for itself (JSON specs) |
+| `LESSONS/` | Durable lessons learned from real sessions (`*.json` + `LESSONS.md` digest) |
 | `sessions/` | Full transcripts and metadata |
 | `state/` | `world.json`, `plans.json`, and the `triggers/` queue |
 | `screenshots/` | Screen captures requested by the model |
@@ -224,6 +226,9 @@ miniagi auth status             # show configured credentials
 miniagi memory list
 miniagi memory search rust
 miniagi memory add "Prefers small diffs" --tags user,style --importance 5
+miniagi lessons list             # lessons recorded from real sessions
+miniagi lessons search cargo
+miniagi lessons show <id>
 miniagi skills list
 miniagi skills show deploy
 miniagi goals add "Ship the v0.2 release"
@@ -250,7 +255,7 @@ miniagi autopilot --goal "Set up CI" --cycles 3
 
 `/help [command]`, `/new`, `/resume <id>`, `/sessions`, `/session`, `/stats`,
 `/last [n]`, `/search <text>`, `/retry`, `/undo`, `/compact`,
-`/tools`, `/memory [query]`, `/skills [name]`, `/goals`, `/goal add <text>`,
+`/tools`, `/memory [query]`, `/lessons [query]`, `/skills [name]`, `/goals`, `/goal add <text>`,
 `/set <key> <value>`, `/mode full|ask|readonly`,
 `/model <name>`, `/models [sync] [provider]`, `/provider <name>`, `/cwd <path>`,
 `/reflect`, `/dream`, `/doctor`, `/init`, `/quit`.
@@ -302,7 +307,27 @@ your edits are never overwritten.
 | `capability` | Report which capabilities are actually available on this machine |
 | `remember` / `recall` / `forget` | Layered long-term memory management (episodic, semantic, procedural, reflective, working) |
 | `skill` / `learn` | Load procedures, record measured outcomes, inspect versions; save skills, lessons, insights |
+| `lesson` | List, search, add, or remove durable lessons in `LESSONS/` |
+| `tool` | Create, update, test, list, or remove persistent custom tools in `TOOLS/` |
 | `goal` | Read/update `GOALS.md` during autonomous work |
+| `json` | Query and format JSON by dot path or JSON Pointer |
+| `text` | Stats, transform, replace, sort, grep, head, and tail on text or files |
+| `regex` | Test, capture, and replace with a real regex engine |
+| `diff` | Unified diff between two files or inline texts |
+| `hash` | SHA-256, SHA-1, or MD5 of text or a file |
+| `encode` | Base64, hex, and URL encoding/decoding |
+| `math` | Safe arithmetic evaluator with functions and constants |
+| `random` | Secure tokens, UUIDs, numbers, choices, and shuffles |
+| `process` / `kill` | Inspect processes and send a signal |
+| `network` | Interfaces, listening ports, ping, DNS, and TCP checks |
+| `package` | Detect and drive the system package manager |
+| `archive` | List, create, and extract tar/zip archives |
+| `clipboard` | Read or write the system clipboard |
+| `notify` / `open` | Desktop notifications and opening files/URLs |
+| `wait` | Sleep, wait for a file, or wait for a TCP port, with cancellation |
+| `git` | Structured status, diff, log, branch, commit, push, pull, and stash |
+| `document` | File facts, PDF text extraction, and image OCR |
+| `http` / `download` | Method/header/body HTTP requests and streamed downloads |
 
 Image files are read directly by `read`; screenshots use `grim` (Wayland) or
 `scrot`/`gnome-screenshot`/`spectacle`/ImageMagick (X11) and `screencapture` on
@@ -312,6 +337,17 @@ silently failing.
 
 Tool output is truncated, non-image binary files are refused, and secret values are redacted before
 anything is added to the transcript.
+
+### Custom tools
+
+The agent can write its own tools. A custom tool is a JSON spec in `~/.miniagi/TOOLS/`
+with a name, description, JSON Schema, and a shell command template. Arguments are
+available as `{{arg}}` placeholders (shell-quoted) and as `MINIAGI_ARG_*` /
+`MINIAGI_ARGS` environment variables. The `tool` tool creates, updates, tests, lists,
+and removes them; new tools are callable in the same run because tool schemas are
+rebuilt on every step. Built-in names are reserved, and specs are validated before use.
+Custom tools execute through `bash` with a timeout and are permission-gated like any
+other mutating tool.
 
 ## World model, capabilities, and plans
 
@@ -366,23 +402,34 @@ back up important data.
 
 1. **Session** — the agent plans with `todo`, acts with tools, and verifies results.
    Long-running work also gets a durable `plan` with per-step results and verification.
-2. **Reflection** — after a session that used tools, a second model call extracts durable
-   facts, lessons, at most one skill, and follow-up goals. Facts go to the semantic layer,
-   lessons to the reflective layer; near-duplicates are merged. A summary is written to
-   `logs/reflections.jsonl`.
-3. **Dream** — `miniagi dream` reviews recent memories, finds non-obvious connections,
+2. **Always-on learning** — after every top-level session, a deterministic local pass
+   inspects the real transcript: recovered tool failures, explicit user corrections, and
+   reusable successes become lessons in `LESSONS/`. It needs no model call and runs even
+   when reflection is disabled. Duplicate lessons are reinforced instead of repeated, and
+   every pass appends a record to `LESSONS/sessions.jsonl`.
+3. **Reflection** — when `auto_reflect` is on and the session used tools, a second model
+   call extracts durable facts, lessons, at most one skill, and follow-up goals. Facts go
+   to the semantic layer, lessons to both memory and `LESSONS/`; near-duplicates are
+   merged. A summary is written to `logs/reflections.jsonl`.
+4. **Dream** — `miniagi dream` reviews recent memories, finds non-obvious connections,
    writes insights, consolidates duplicates, prunes stale memories, and can create new skills.
-4. **Autopilot** — `miniagi autopilot` picks the first open goal, resumes or creates its
+5. **Autopilot** — `miniagi autopilot` picks the first open goal, resumes or creates its
    durable plan, runs a session with a larger step budget, and asks the agent to mark the
    goal done only after verifying it.
-5. **Watch** — `miniagi watch` polls the trigger queue, runs due follow-ups, and optionally
+6. **Watch** — `miniagi watch` polls the trigger queue, runs due follow-ups, and optionally
    picks up open goals. The agent can enqueue its own follow-up with the `schedule` tool.
-6. **Evaluation** — `miniagi eval` runs real round-trips through memory, plans, skills, the
-   tool registry, and the world model. Failures are reported, never papered over.
-7. **Metabolism** — `SOUL.md`, `AGENTS.md`, memory, skills, goals, active plans, the world
-   model, and the capability graph are injected into every session's system prompt.
+7. **Evaluation** — `miniagi eval` runs real round-trips through memory, plans, skills,
+   lessons, the tool registry, and the world model. Failures are reported, never papered over.
+8. **Metabolism** — `SOUL.md`, `AGENTS.md`, lessons, memory, skills, goals, active plans, the
+   world model, and the capability graph are injected into every session's system prompt.
 
-Disable step 2 per run with `--no-reflect` or in `config.json` with `"auto_reflect": false`.
+Disable model reflection per run with `--no-reflect` or in `config.json` with
+`"auto_reflect": false`. The deterministic always-on learning pass still runs and records
+lessons when there is real evidence.
+
+Inspect lessons with `miniagi lessons list`, `miniagi lessons search <query>`, and
+`miniagi lessons show <id>`; add one manually with `miniagi lessons add "<title>" --body
+"<rule>"`. The `lesson` tool offers the same operations to the agent.
 
 ## Configuration
 
@@ -398,7 +445,7 @@ Disable step 2 per run with `--no-reflect` or in `config.json` with `"auto_refle
 | `max_steps` | `40` | Tool/model steps per request |
 | `max_context_messages` | `60` | Transcript compaction threshold |
 | `permission_mode` | `"full"` | `full`, `ask`, `readonly` |
-| `auto_reflect` | `true` | Learn after tool-using sessions |
+| `auto_reflect` | `true` | Run model reflection after tool-using sessions (deterministic lessons always run) |
 | `shell_timeout` | `120` | Default bash timeout in seconds |
 | `max_tool_output` | `30000` | Tool output character cap |
 | `http_timeout` | `120` | HTTP request timeout in seconds (model calls and web) |
@@ -422,18 +469,20 @@ src/
   auth.rs         credential resolution and CLI token imports
   models.rs       model discovery, static fallbacks, cache
   onboarding.rs   first-run wizard and scripted setup
-  prompt.rs       system prompt assembly, including world, plans, and capabilities
-  tools/          base trait + bash/files/search/web/desktop/task/todo/memory/skill/goal/world/plan/schedule/capability
+  prompt.rs       system prompt assembly, including lessons, world, plans, and capabilities
+  lessons.rs      durable lesson store, dedupe/merge, relevance search, LESSONS.md digest
+  tools/          base trait + bash/files/search/web/desktop/task/todo/memory/skill/lesson/goal/
+                  world/plan/schedule/capability/custom + data/system/http tool modules
   permissions.rs  modes, dangerous patterns, audit log
   world.rs        persistent environment snapshot, diffs, and prompt block
   capabilities.rs derived capability graph from tools, commands, and session type
   plan.rs         durable execution plans with per-step results and verification
   triggers.rs     durable follow-up queue with due times, retries, and quarantine
-  evaluate.rs     isolated self-checks for memory, plans, skills, tools, and world
+  evaluate.rs     isolated self-checks for memory, plans, skills, lessons, tools, and world
   memory.rs       layered JSONL store, near-duplicate merging, relevance scoring, MEMORY.md
   skills.rs       SKILL.md frontmatter, version archive, and measured reliability stats
   goals.rs        GOALS.md checkbox parser/editor
-  learning.rs     reflection and dream consolidation
+  learning.rs     deterministic always-learn pass, model reflection, and dream consolidation
   session.rs      transcripts, metadata, todos, session store
   config.rs       config, home initialization, embedded templates
   secrets.rs      KEY=VALUE parsing, env exposure, redaction

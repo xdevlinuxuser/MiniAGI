@@ -402,6 +402,15 @@ Read-only tools may set mutating=false; anything else is gated by permissions."
         true
     }
 
+    fn mutating_for(&self, args: &Value) -> bool {
+        // Listing and showing specs is safe; creating, removing, or executing a
+        // custom tool can change state.
+        !matches!(
+            string_arg(args, "action").as_deref(),
+            Some("list" | "show") | None
+        )
+    }
+
     fn run(&self, args: &Value, ctx: &ToolContext) -> ToolResult {
         let action = string_arg(args, "action").unwrap_or_else(|| "list".to_string());
         match action.as_str() {

@@ -10,6 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::app::App;
+use crate::lessons::LessonStore;
 use crate::memory::MemoryStore;
 use crate::plan::PlanStore;
 use crate::session::Message;
@@ -69,6 +70,7 @@ pub fn run(app: &App, ping: bool) -> EvalReport {
         check_memory(),
         check_plans(),
         check_skills(),
+        check_lessons(),
         check_triggers(),
         check_provider(app),
         check_permissions(app),
@@ -122,6 +124,29 @@ fn check_tools(app: &App) -> Check {
         "skill",
         "learn",
         "goal",
+        "tool",
+        "lesson",
+        "json",
+        "text",
+        "regex",
+        "diff",
+        "hash",
+        "encode",
+        "math",
+        "random",
+        "process",
+        "kill",
+        "network",
+        "package",
+        "archive",
+        "clipboard",
+        "notify",
+        "open",
+        "wait",
+        "git",
+        "document",
+        "http",
+        "download",
     ];
     let missing: Vec<&str> = REQUIRED
         .iter()
@@ -272,6 +297,58 @@ fn check_plans() -> Check {
         ok: problems.is_empty(),
         detail: if problems.is_empty() {
             "create, resume, persist, and close all work".to_string()
+        } else {
+            problems.join("; ")
+        },
+    }
+}
+
+fn check_lessons() -> Check {
+    let dir = temp_dir("lessons");
+    let store = LessonStore::new(&dir);
+    let mut problems: Vec<String> = Vec::new();
+    match store.add(
+        "Evaluation lessons round-trip",
+        "A lesson written by the evaluator must persist and be found by search.",
+        "procedure",
+        vec!["eval".to_string()],
+        3,
+        "eval",
+    ) {
+        Ok((_, true)) => {}
+        Ok((_, false)) => problems.push("first add reported as merge".to_string()),
+        Err(error) => problems.push(format!("add failed: {error}")),
+    }
+    match store.add(
+        "Evaluation lessons round-trip",
+        "A lesson written by the evaluator must persist and be found by search, twice.",
+        "procedure",
+        vec!["eval".to_string()],
+        5,
+        "eval",
+    ) {
+        Ok((lesson, false)) if lesson.seen == 2 => {}
+        Ok((lesson, merged)) => {
+            problems.push(format!("second add seen={} merged={merged}", lesson.seen))
+        }
+        Err(error) => problems.push(format!("merge failed: {error}")),
+    }
+    let reloaded = LessonStore::new(&dir);
+    if reloaded.count() != 1 {
+        problems.push(format!("expected 1 lesson, found {}", reloaded.count()));
+    }
+    if reloaded.search("persist search", 5).is_empty() {
+        problems.push("search found nothing".to_string());
+    }
+    if !reloaded.dir().join("LESSONS.md").exists() {
+        problems.push("digest missing".to_string());
+    }
+    let _ = fs::remove_dir_all(&dir);
+    Check {
+        name: "lessons".to_string(),
+        ok: problems.is_empty(),
+        detail: if problems.is_empty() {
+            "record, merge, reload, search, and digest all work".to_string()
         } else {
             problems.join("; ")
         },
