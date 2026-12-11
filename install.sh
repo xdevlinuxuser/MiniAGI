@@ -2,7 +2,7 @@
 # MiniAGI Installer (precompiled release binary)
 # Usage:
 #   curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
-#   MINIAGI_VERSION=v3.2.2 bash install.sh
+#   MINIAGI_VERSION=v3.2.5 bash install.sh
 #   MINIAGI_INSTALL_DIR="$HOME/bin" bash install.sh
 
 set -euo pipefail
@@ -11,8 +11,25 @@ REPO="${MINIAGI_REPO:-xdevlinuxuser/MiniAGI}"
 INSTALL_DIR="${MINIAGI_INSTALL_DIR:-$HOME/.local/bin}"
 API="https://api.github.com/repos/${REPO}/releases/latest"
 
-say() { printf '%s\n' "$*"; }
-fail() { printf '❌ Error: %s\n' "$*" >&2; exit 1; }
+# ── styling ──────────────────────────────────────────────────────────────
+bold()   { printf '\033[1m%s\033[0m' "$*"; }
+dim()    { printf '\033[2m%s\033[0m' "$*"; }
+green()  { printf '\033[32m%s\033[0m' "$*"; }
+yellow() { printf '\033[33m%s\033[0m' "$*"; }
+red()    { printf '\033[31m%s\033[0m' "$*"; }
+
+say()   { printf '  %s\n' "$*"; }
+step()  { printf '\n%s %s\n' "$(bold '==>')" "$(bold "$*")"; }
+ok()    { printf '    %s %s\n' "$(green '✓')" "$*"; }
+warn()  { printf '    %s %s\n' "$(yellow '⚠')" "$*"; }
+fail()  { printf '\n%s %s\n' "$(red '❌ Error:')" "$*" >&2; exit 1; }
+
+start_timer() { TIMER_START="$(date +%s)"; }
+elapsed() {
+    local now
+    now="$(date +%s)"
+    printf '%d' "$((now - TIMER_START))"
+}
 
 if command -v curl >/dev/null 2>&1; then
     FETCH="curl"
@@ -59,8 +76,6 @@ resolve_tag() {
         case "$TAG" in v*) ;; *) TAG="v${TAG}" ;; esac
         return
     fi
-    # Ask the GitHub API which release is latest. Fall back to the
-    # releases/latest redirect when the API is rate-limited or offline.
     TAG=""
     if BODY="$(fetch_stdout "$API" 2>/dev/null)"; then
         TAG="$(printf '%s' "$BODY" \
@@ -91,10 +106,10 @@ download_asset() {
         else
             URL="https://github.com/${REPO}/releases/latest/download/${name}"
         fi
-        say "📥 Trying ${URL}"
+        say "$(dim "trying:") ${URL}"
         if fetch_file "$URL" "$TMP_BIN" 2>/dev/null && [ -s "$TMP_BIN" ]; then
             ASSET_NAME="$name"
-            say "✓ Downloaded ${name}${TAG:+ (${TAG})}"
+            ok "downloaded ${name}${TAG:+ (${TAG})}"
             return 0
         fi
     done < <(asset_candidates)
@@ -125,7 +140,7 @@ verify_checksum() {
     elif command -v shasum >/dev/null 2>&1; then
         ACTUAL="$(shasum -a 256 "$TMP_BIN" | awk '{print $1}')"
     else
-        say "⚠️  sha256sum not found; skipping checksum verification."
+        warn "sha256sum not found; skipping checksum verification."
         rm -f "$SUMS"
         return 0
     fi
@@ -133,42 +148,59 @@ verify_checksum() {
     if [ "$EXPECTED" != "$ACTUAL" ]; then
         fail "checksum mismatch for ${ASSET_NAME} (expected ${EXPECTED}, got ${ACTUAL})."
     fi
-    say "🔒 Checksum verified."
+    ok "checksum verified."
 }
 
-say "🤖 Installing MiniAGI (latest release)..."
+# ── main ─────────────────────────────────────────────────────────────────
+start_timer
+
+step "MiniAGI Installer"
+say "repository: $(bold "${REPO}")"
+say "install dir: $(bold "${INSTALL_DIR}")"
+
+step "Detecting platform"
 detect_target
-say "   platform: ${PLATFORM}/${CPU}"
+ok "${PLATFORM}/${CPU} ($(elapsed)s)"
+
+step "Resolving release"
 resolve_tag
 if [ -n "$TAG" ]; then
-    say "   release:  ${TAG}"
+    ok "release ${TAG} ($(elapsed)s)"
 else
-    say "   release:  latest (resolved by GitHub redirect)"
+    ok "latest release (resolved by GitHub redirect) ($(elapsed)s)"
 fi
 
-download_asset || fail "no precompiled MiniAGI binary found for ${PLATFORM}/${CPU}. Build from source with cargo."
+step "Downloading binary"
+download_asset || fail "no precompiled MiniAGI binary found for ${PLATFORM}/${CPU}. Build from source with cargo instead."
+ok "binary ready ($(elapsed)s)"
+
+step "Verifying checksum"
 verify_checksum
+
 chmod +x "$TMP_BIN"
 
-say "📂 Installing binary to ${INSTALL_DIR}..."
+step "Installing binary"
 mkdir -p "$INSTALL_DIR"
 mv "$TMP_BIN" "${INSTALL_DIR}/miniagi"
 trap - EXIT
+ok "installed to ${INSTALL_DIR}/miniagi ($(elapsed)s)"
 
 if [ -x "${INSTALL_DIR}/miniagi" ]; then
-    say "✓ $("${INSTALL_DIR}/miniagi" --version 2>/dev/null || echo 'miniagi installed')"
+    VERSION="$("${INSTALL_DIR}/miniagi" --version 2>/dev/null || echo 'unknown')"
+    ok "version: ${VERSION}"
 fi
 
 if ! printf '%s' ":$PATH:" | grep -q ":${INSTALL_DIR}:"; then
-    say "⚠️  ${INSTALL_DIR} is not in your \$PATH."
+    warn "${INSTALL_DIR} is not in your \$PATH."
     say "   Add this to ~/.bashrc or ~/.zshrc:"
-    say "       export PATH=\"\$PATH:${INSTALL_DIR}\""
+    say "       $(bold "export PATH=\"\$PATH:${INSTALL_DIR}\"")"
 fi
 
-say ""
-say "✨ MiniAGI installed successfully!"
+TOTAL="$(elapsed)"
+step "Done"
+ok "MiniAGI installed successfully in ${TOTAL}s"
 say ""
 say "Get started:"
-say "    miniagi init"
-say "    miniagi setup"
-say "    miniagi chat"
+say "    $(bold "miniagi init")"
+say "    $(bold "miniagi setup")"
+say "    $(bold "miniagi chat")"
