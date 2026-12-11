@@ -408,7 +408,101 @@ impl UI {
 
     pub fn render(&self, text: &str) -> String {
         let mut s = text.to_string();
-        // colored spans: [red]...[/red], [yellow], [green], [cyan], [bold]
+
+        // 1. Extract fenced code blocks behind placeholders so inline
+        // processing doesn't touch their backticks or contents.
+        let re_fence = Regex::new(r"(?s)```(\w*)\n(.*?)```").unwrap();
+        let mut fences: Vec<String> = Vec::new();
+        s = re_fence
+            .replace_all(&s, |caps: &regex::Captures| {
+                let lang = caps.get(1).map_or("", |m| m.as_str());
+                let body = caps.get(2).map_or("", |m| m.as_str());
+                let mut out = String::new();
+                if !lang.is_empty() {
+                    out.push_str(&format!("\n  {}\n", self.dim(&format!("```{lang}"))));
+                }
+                for line in body.lines() {
+                    out.push_str(&format!("  {}\n", line));
+                }
+                out.push_str(&format!("  {}\n", self.dim("```")));
+                let idx = fences.len();
+                fences.push(out);
+                format!("\u{0}FENCE{idx}\u{0}")
+            })
+            .to_string();
+
+        // 2. Line-based markdown: headers, blockquotes, lists, horizontal rules.
+        let mut lines: Vec<String> = Vec::new();
+        for line in s.lines() {
+            let trimmed = line.trim_start();
+            let mut out = line.to_string();
+
+            // Horizontal rule: --- or ***
+            if trimmed.starts_with("---") || trimmed.starts_with("***") {
+                out = self.dim("────────────────────────────────────────");
+            } else if let Some(rest) = trimmed.strip_prefix('#') {
+                // Headers # ## ###
+                let level = rest.chars().take_while(|c| *c == '#').count();
+                let content = rest.trim_start().trim_start_matches('#').trim();
+                let label = match level {
+                    1 => self.bold(&format!("# {content}")),
+                    2 => self.bold(&format!("## {content}")),
+                    3 => self.bold(&format!("### {content}")),
+                    _ => self.bold(&format!("{content}")),
+                };
+                out = label;
+            } else if let Some(rest) = trimmed.strip_prefix('>') {
+                // Blockquote
+                out = format!("{} {}", self.dim("▌"), rest.trim_start());
+            } else if let Some(rest) = trimmed.strip_prefix("- ") {
+                // Bullet list
+                out = format!("{} {}", self.cyan("•"), rest);
+            } else if let Some(rest) = trimmed.strip_prefix("* ") {
+                // Bullet list (asterisk)
+                out = format!("{} {}", self.cyan("•"), rest);
+            } else if trimmed.starts_with(char::is_numeric) && trimmed.contains(". ") {
+                // Numbered list
+                let idx = trimmed.find(". ").unwrap_or(0);
+                let num = &trimmed[..idx];
+                let rest = &trimmed[idx + 2..];
+                let num_styled = self.cyan(&format!("{num}."));
+                out = format!("{} {}", num_styled, rest);
+            }
+            lines.push(out);
+        }
+        s = lines.join("\n");
+
+        // 3. Inline markdown: bold, italic, code, links.
+        // Bold **text** (must come before italic so * inside bold isn't touched).
+        let re_bold = Regex::new(r"\*\*(.+?)\*\*").unwrap();
+        s = re_bold
+            .replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1]))
+            .to_string();
+        // Italic *text* (single asterisks). Bold is processed first, so any
+        // remaining single asterisks are genuine italics.
+        let re_italic = Regex::new(r"\*([^*]+?)\*").unwrap();
+        s = re_italic
+            .replace_all(&s, |caps: &regex::Captures| self.dim(&caps[1]))
+            .to_string();
+        // Inline code `code`
+        let re_code = Regex::new(r"`([^`]+)`").unwrap();
+        s = re_code
+            .replace_all(&s, |caps: &regex::Captures| self.cyan(&caps[1]))
+            .to_string();
+        // Links [text](url)
+        let re_link = Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap();
+        s = re_link
+            .replace_all(&s, |caps: &regex::Captures| {
+                format!("{} ({})", self.bold(&caps[1]), self.dim(&caps[2]))
+            })
+            .to_string();
+
+        // 4. Restore fenced code blocks.
+        for (idx, block) in fences.iter().enumerate() {
+            s = s.replace(&format!("\u{0}FENCE{idx}\u{0}"), block);
+        }
+
+        // 5. MiniAGI-specific colored spans: [red]...[/red], [yellow], [green], [cyan], [bold]
         for (tag, color) in [
             ("red", "31"),
             ("green", "32"),
@@ -416,29 +510,124 @@ impl UI {
             ("cyan", "36"),
         ] {
             let re = Regex::new(&format!(r"\[{}\](.*?)\[/{}\]", tag, tag)).unwrap();
-            // manual replacement via closure capturing color code
             let code = color.to_string();
             s = re
                 .replace_all(&s, |caps: &regex::Captures| self.paint(&code, &caps[1]))
                 .to_string();
         }
-        let re_bold = Regex::new(r"\[bold\](.*?)\[/bold\]").unwrap();
-        s = re_bold
+        let re_bold_tag = Regex::new(r"\[bold\](.*?)\[/bold\]").unwrap();
+        s = re_bold_tag
             .replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1]))
             .to_string();
-        // inline code and bold markdown
-        let re_code = Regex::new(r"`([^`]+)`").unwrap();
-        s = re_code
-            .replace_all(&s, |caps: &regex::Captures| self.cyan(&caps[1]))
-            .to_string();
-        let re_md = Regex::new(r"\*\*(.+?)\*\*").unwrap();
-        s = re_md
-            .replace_all(&s, |caps: &regex::Captures| self.bold(&caps[1]))
-            .to_string();
+
         s
     }
 
     pub fn transcript_message(role: &str, content: &str) {
         println!("{role}: {content}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UI;
+
+    fn ui() -> UI {
+        UI { color: true, verbose: false }
+    }
+
+    #[test]
+    fn renders_bold_and_italic() {
+        let u = ui();
+        let out = u.render("**bold** and *italic*");
+        assert!(out.contains("bold"));
+        assert!(out.contains("italic"));
+        // bold should be ANSI-bright (code 1)
+        assert!(out.contains("\x1b[1m"));
+    }
+
+    #[test]
+    fn renders_inline_code() {
+        let u = ui();
+        let out = u.render("use `std::env`");
+        assert!(out.contains("std::env"));
+        assert!(out.contains("\x1b[36m")); // cyan
+    }
+
+    #[test]
+    fn renders_headers() {
+        let u = ui();
+        let out = u.render("# Title\n## Subtitle\n### Small");
+        assert!(out.contains("Title"));
+        assert!(out.contains("Subtitle"));
+        assert!(out.contains("Small"));
+    }
+
+    #[test]
+    fn renders_bullet_list() {
+        let u = ui();
+        let out = u.render("- apple\n- banana\n* cherry");
+        assert!(out.contains("apple"));
+        assert!(out.contains("banana"));
+        assert!(out.contains("cherry"));
+        assert!(out.contains("•")); // bullet glyph
+    }
+
+    #[test]
+    fn renders_numbered_list() {
+        let u = ui();
+        let out = u.render("1. first\n2. second");
+        assert!(out.contains("first"));
+        assert!(out.contains("second"));
+    }
+
+    #[test]
+    fn renders_blockquote() {
+        let u = ui();
+        let out = u.render("> quoted text");
+        assert!(out.contains("quoted text"));
+        assert!(out.contains("▌"));
+    }
+
+    #[test]
+    fn renders_horizontal_rule() {
+        let u = ui();
+        let out = u.render("---\n***");
+        assert!(out.contains("────"));
+    }
+
+    #[test]
+    fn renders_links() {
+        let u = ui();
+        let out = u.render("[MiniAGI](https://example.com)");
+        assert!(out.contains("MiniAGI"));
+        assert!(out.contains("https://example.com"));
+    }
+
+    #[test]
+    fn renders_fenced_code_block() {
+        let u = ui();
+        let out = u.render("```rust\nfn main() {}\n```");
+        assert!(out.contains("fn main()"));
+        assert!(out.contains("rust"));
+        assert!(out.contains("```"));
+    }
+
+    #[test]
+    fn renders_miniagi_colored_spans() {
+        let u = ui();
+        let out = u.render("[red]danger[/red] [green]ok[/green]");
+        assert!(out.contains("danger"));
+        assert!(out.contains("ok"));
+        assert!(out.contains("\x1b[31m"));
+        assert!(out.contains("\x1b[32m"));
+    }
+
+    #[test]
+    fn preserves_miniagi_bold_tag() {
+        let u = ui();
+        let out = u.render("[bold]important[/bold]");
+        assert!(out.contains("important"));
+        assert!(out.contains("\x1b[1m"));
     }
 }
