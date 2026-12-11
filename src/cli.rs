@@ -2150,7 +2150,11 @@ fn print_remote_skills(repo: &str, listing: &skill_hub::RemoteIndex) {
         .iter()
         .filter(|source| !source.is_main)
         .count();
-    let official = listing.skills.iter().filter(|skill| skill.is_main).count();
+    let official = listing
+        .skills
+        .iter()
+        .filter(|skill| skill.is_official)
+        .count();
     let thirdparty = listing.skills.len().saturating_sub(official);
     println!(
         "{} remote skills from {} ({} official, {} thirdparty, {} fork source{})",
@@ -2180,7 +2184,7 @@ fn print_remote_skills(repo: &str, listing: &skill_hub::RemoteIndex) {
                 90
             )
         );
-        if !skill.is_main {
+        if !skill.is_official {
             println!("      source: {}", skill.repo);
         }
         if !skill.tags.is_empty() {

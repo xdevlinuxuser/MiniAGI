@@ -69,12 +69,13 @@ pub struct RemoteSkill {
     pub files: Vec<String>,
     pub repo: String,
     pub branch: String,
-    pub is_main: bool,
+    /// True only for the curated repository, never for forks or custom sources.
+    pub is_official: bool,
 }
 
 impl RemoteSkill {
     pub fn source_label(&self) -> String {
-        if self.is_main {
+        if self.is_official {
             format!("official · {}", self.repo)
         } else {
             format!("thirdparty · {}", self.repo)
@@ -82,7 +83,7 @@ impl RemoteSkill {
     }
 
     pub fn origin(&self) -> &'static str {
-        if self.is_main {
+        if self.is_official {
             "official"
         } else {
             "thirdparty"
@@ -383,7 +384,7 @@ fn resolve(entry: IndexSkill, source: &Source, warnings: &mut Vec<String>) -> Op
         files,
         repo: source.repo.clone(),
         branch: source.branch.clone(),
-        is_main: source.is_main,
+        is_official: source.is_main && source.repo.eq_ignore_ascii_case(DEFAULT_REPO),
     })
 }
 
@@ -477,8 +478,8 @@ pub fn list_remote(repo: &str) -> Result<RemoteIndex> {
     }
 
     skills.sort_by(|a, b| {
-        b.is_main
-            .cmp(&a.is_main)
+        b.is_official
+            .cmp(&a.is_official)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.repo.cmp(&b.repo))
     });
@@ -665,12 +666,16 @@ mod tests {
 
     #[test]
     fn source_labels_distinguish_official_and_thirdparty() {
-        let official = parse_index("owner/skills", "main", &sample_index(), true).unwrap();
+        let official = parse_index(DEFAULT_REPO, "main", &sample_index(), true).unwrap();
         assert_eq!(official[0].origin(), "official");
         assert!(official[0].source_label().starts_with("official · "));
         let fork = parse_index("someone/skills", "main", &sample_index(), false).unwrap();
         assert_eq!(fork[0].origin(), "thirdparty");
         assert!(fork[0].source_label().starts_with("thirdparty · "));
+        // A custom --source is the root repository for that call, but it is not
+        // the curated catalog, so its skills are still thirdparty.
+        let custom = parse_index("someone/skills", "main", &sample_index(), true).unwrap();
+        assert_eq!(custom[0].origin(), "thirdparty");
     }
 
     #[test]

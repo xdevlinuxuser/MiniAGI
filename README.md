@@ -338,7 +338,9 @@ list` is the same online catalog view. Downloads always use the network and stay
 inside `SKILLS/<slug>/`, preserve any declared supporting files, and record
 provenance in `.source.json`. Nothing is executed. Use `--force` to replace a
 locally edited skill (the old body is archived under `versions/`), or
-`--source owner/name` to browse another repository.
+`--source owner/name` to browse another repository. Only
+`xdevlinuxuser/MiniAGI-Skills` is marked `official`; every other repository,
+including a custom `--source`, is marked `thirdparty`.
 
 Point MiniAGI at a different catalog with `MINIAGI_SKILLS_REPO=owner/name` or
 add comma-separated sources with `MINIAGI_SKILLS_SOURCES=owner/a,owner/b@main`.

@@ -76,9 +76,9 @@ miniagi skills download rust-release-tag
 
 `list --online` includes `xdevlinuxuser/MiniAGI-Skills` as `official` and every
 fork that publishes an `index.json` on its default branch as `thirdparty`.
-`--source owner/name` selects a different repository, and `--force` archives the
-current body before replacing a locally modified skill. Downloads always use the
-network.
+`--source owner/name` selects a different repository (still marked
+`thirdparty`), and `--force` archives the current body before replacing a
+locally modified skill. Downloads always use the network.
 
 Overwriting a skill archives the previous body under `versions/` and increments the version.
 Outcomes are stored in `stats.json` and appended to `logs/skill_runs.jsonl`, so reliability is
