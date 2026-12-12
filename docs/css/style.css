@@ -221,8 +221,22 @@ code {
 .hero-actions {
   display: flex;
   gap: 1rem;
-  margin-bottom: 2.5rem;
+  margin-bottom: 1.25rem;
   flex-wrap: wrap;
+}
+
+.hero-note {
+  display: inline-block;
+  margin-bottom: 2rem;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: color var(--transition), transform var(--transition);
+}
+
+.hero-note:hover {
+  color: var(--text);
+  transform: translateX(3px);
 }
 
 .btn {
@@ -441,6 +455,135 @@ code {
   line-height: 1.6;
 }
 
+/* --- Dashboard section --- */
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+#dashboard {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, #0e1018 0%, var(--surface) 100%);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.tui-window {
+  min-width: 0;
+  background: #0f1117;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.tui-screen {
+  margin: 0;
+  padding: 1rem 1.1rem 1.2rem;
+  overflow-x: auto;
+  color: #cbd5e1;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.tui-border { color: #3b4357; }
+.tui-title { color: #a5b4fc; font-weight: 700; }
+.tui-accent { color: #22d3ee; font-weight: 700; }
+.tui-dim { color: #64748b; }
+.tui-green { color: #34d399; font-weight: 700; }
+
+.dashboard-copy {
+  min-width: 0;
+}
+
+.dashboard-copy h3 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+}
+
+.dashboard-list {
+  list-style: none;
+  display: grid;
+  gap: 0;
+  margin-bottom: 1.25rem;
+}
+
+.dashboard-list li {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.dashboard-list li:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.dashboard-list strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dashboard-list span {
+  color: var(--text-muted);
+}
+
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  margin-bottom: 1.25rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.dashboard-install {
+  background: var(--code-bg);
+  padding: 1.1rem 1.25rem;
+  box-shadow: none;
+}
+
+.dashboard-install .install-code {
+  font-size: 0.9rem;
+  padding: 0.7rem 1rem;
+}
+
 /* --- Install section --- */
 .install-section {
   display: grid;
@@ -583,6 +726,11 @@ code {
     grid-template-columns: 1fr;
     gap: 3rem;
   }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
 }
 
 @media (max-width: 768px) {
@@ -617,5 +765,15 @@ code {
 
   .features-grid {
     grid-template-columns: 1fr;
+  }
+
+  .tui-screen {
+    font-size: 0.62rem;
+    padding: 0.85rem;
+  }
+
+  .dashboard-list li {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
   }
 }

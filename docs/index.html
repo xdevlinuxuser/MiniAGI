@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MiniAGI — Your Self-Improving Personal AI Agent</title>
-  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Install with one curl command." />
+  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Includes a full-screen terminal dashboard, service connectors, and one-command install." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -18,6 +18,7 @@
       <a href="#" class="nav-logo">Mini<span class="logo-accent">AGI</span></a>
       <ul class="nav-links">
         <li><a href="#features">Features</a></li>
+        <li><a href="#dashboard">Dashboard</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="#about">About</a></li>
         <li><a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="nav-btn">GitHub</a></li>
@@ -32,7 +33,7 @@
   <header class="hero">
     <div class="container hero-container">
       <div class="hero-content">
-        <span class="hero-badge">v4.0.0 • Released</span>
+        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v4.0.0" target="_blank" rel="noopener" class="hero-badge">v4.0.0 • Released</a>
         <h1>MiniAGI<br /><span class="gradient-text">Your personal AI agent.</span></h1>
         <p class="hero-sub">
           A minimal, self-improving AI agent with <strong>full access to your computer</strong>,
@@ -43,6 +44,7 @@
           <a href="#install" class="btn btn-primary">Install MiniAGI</a>
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-outline">View on GitHub</a>
         </div>
+        <a href="#dashboard" class="hero-note">New in 4.0 · meet the full-screen dashboard →</a>
         <div class="hero-install">
           <div class="install-card">
             <div class="install-header">
@@ -123,6 +125,78 @@
     </div>
   </section>
 
+  <!-- Dashboard -->
+  <section id="dashboard" class="section section-alt">
+    <div class="container">
+      <div class="section-header">
+        <span class="eyebrow">New in v4.0</span>
+        <h2 class="section-title">Your whole agent, at a glance.</h2>
+        <p class="section-sub">
+          <code>miniagi tui</code> is a full-screen, keyboard-driven dashboard for everything
+          MiniAGI knows and is working on — without starting a chat or spending a token.
+        </p>
+      </div>
+      <div class="dashboard-grid">
+        <div class="tui-window">
+          <div class="terminal-header">
+            <div class="dot dot-red"></div>
+            <div class="dot dot-yellow"></div>
+            <div class="dot dot-green"></div>
+            <span>miniagi tui</span>
+          </div>
+          <pre class="tui-screen"><span class="tui-border">┌─ <span class="tui-title">MiniAGI 4.0.0</span> ─────────────────────── <span class="tui-dim">Sat 12 Dec 06:43</span> ─┐</span>
+<span class="tui-border">│</span> <span class="tui-accent">ollama</span> · llama3.2:3b · mode full · <span class="tui-dim">~/.miniagi</span>          <span class="tui-border">│</span>
+<span class="tui-border">├───────────────────────────────────────────────────────────┤</span>
+<span class="tui-border">│</span> <span class="tui-title">NAVIGATION</span>        <span class="tui-border">│</span> <span class="tui-title">─ OVERVIEW ───────────────────────────</span> <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-dim">──────────</span>        <span class="tui-border">│</span>  provider   ollama                    <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-accent">▸ 1 Overview</span>      <span class="tui-border">│</span>  model      llama3.2:3b               <span class="tui-border">│</span>
+<span class="tui-border">│</span>   2 Sessions  <span class="tui-green">39</span>  <span class="tui-border">│</span>  mode       full                      <span class="tui-border">│</span>
+<span class="tui-border">│</span>   3 Connectors <span class="tui-green">4</span>  <span class="tui-border">│</span>  home       ~/.miniagi                <span class="tui-border">│</span>
+<span class="tui-border">│</span>   4 Skills    <span class="tui-green">14</span>  <span class="tui-border">│</span>                                       <span class="tui-border">│</span>
+<span class="tui-border">│</span>   5 Work      <span class="tui-green">14</span>  <span class="tui-border">│</span> <span class="tui-title">─ ACTIVITY ───────────────────────────</span> <span class="tui-border">│</span>
+<span class="tui-border">│</span>   6 Tools     <span class="tui-green">51</span>  <span class="tui-border">│</span>  connectors 4 (3 ready) · memories 86 <span class="tui-border">│</span>
+<span class="tui-border">│</span>   7 Knowledge <span class="tui-green">125</span> <span class="tui-border">│</span>  skills 14 · lessons 39 · tools 51    <span class="tui-border">│</span>
+<span class="tui-border">│</span>                   <span class="tui-border">│</span>  goals 14 open · plans 0 active       <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-dim">r</span>  reload stores  <span class="tui-border">│</span>                                       <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-dim">?</span>  keyboard help  <span class="tui-border">│</span> <span class="tui-title">─ RECENT SESSIONS ───────────────────</span> <span class="tui-border">│</span>
+<span class="tui-border">│</span>                   <span class="tui-border">│</span>  20261212-...  Hello   9,866 tokens  <span class="tui-border">│</span>
+<span class="tui-border">├───────────────────────────────────────────────────────────┤</span>
+<span class="tui-border">│</span> <span class="tui-dim">1-7 tabs · tab/←→ switch · r refresh · ? help · q quit</span>   <span class="tui-border">│</span>
+<span class="tui-border">└───────────────────────────────────────────────────────────┘</span></pre>
+        </div>
+        <div class="dashboard-copy">
+          <h3>Seven live views. Zero model calls.</h3>
+          <ul class="dashboard-list">
+            <li><strong>Overview</strong><span>Runtime, activity, world model, and recent sessions.</span></li>
+            <li><strong>Sessions</strong><span>Saved transcripts, models, and token totals.</span></li>
+            <li><strong>Connectors</strong><span>WhatsApp, Telegram, Slack, Discord, Matrix, Mastodon, webhooks — and credential readiness, never the secret.</span></li>
+            <li><strong>Skills</strong><span>Versions, descriptions, and measured reliability.</span></li>
+            <li><strong>Work</strong><span>Open goals, active plans, and due triggers.</span></li>
+            <li><strong>Tools</strong><span>Every built-in and custom tool the agent can call.</span></li>
+            <li><strong>Knowledge</strong><span>Long-term memories and durable lessons.</span></li>
+          </ul>
+          <div class="key-row">
+            <span><kbd>1</kbd>–<kbd>7</kbd> switch views</span>
+            <span><kbd>r</kbd> reload</span>
+            <span><kbd>?</kbd> help</span>
+            <span><kbd>q</kbd> quit</span>
+          </div>
+          <div class="install-card dashboard-install">
+            <div class="install-header">
+              <span class="install-label">Open the dashboard</span>
+              <button class="copy-btn" id="copyBtn3" aria-label="Copy dashboard command">Copy</button>
+            </div>
+            <code class="install-code" id="installCode3">miniagi tui</code>
+            <p class="install-hint">
+              Read-only by design. Auto-refreshes every 3 seconds; use
+              <code>miniagi tui --refresh 10</code> to change it. Piped output prints one static frame.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Install -->
   <section id="install" class="section section-alt">
     <div class="container">
@@ -163,8 +237,9 @@
             that lives on your computer. It operates through real tools, remembers what it learns, and improves its own skills.
           </p>
           <p>
-            It's kept deliberately compact and dependency-light, with honest self-evaluation, durable plans for multi-turn work,
-            and background autonomy via <code>miniagi watch</code>. MiniAGI is open source and MIT licensed.
+            It's kept deliberately compact and dependency-light, with a full-screen terminal dashboard,
+            honest self-evaluation, durable plans for multi-turn work, service connectors, and background
+            autonomy via <code>miniagi watch</code>. MiniAGI is open source and MIT licensed.
           </p>
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-primary" style="margin-top: 1rem;">Star on GitHub</a>
         </div>
@@ -174,7 +249,7 @@
             <div class="stat-label">Latest release</div>
           </div>
           <div class="stat">
-            <div class="stat-number">~22k</div>
+            <div class="stat-number">~27k</div>
             <div class="stat-label">Lines of Rust</div>
           </div>
           <div class="stat">
@@ -201,6 +276,7 @@
         <div class="footer-links">
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener">GitHub</a>
           <a href="#features">Features</a>
+          <a href="#dashboard">Dashboard</a>
           <a href="#install">Install</a>
           <a href="#about">About</a>
         </div>

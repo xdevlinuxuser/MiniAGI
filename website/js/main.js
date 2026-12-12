@@ -5,17 +5,16 @@
 document.addEventListener("DOMContentLoaded", () => {
   setupCopyButtons();
   setupMobileNav();
-  setupCopyFeedback();
 });
 
 /* --- Copy install command to clipboard --- */
 function setupCopyButtons() {
   const copyBtns = document.querySelectorAll(".copy-btn");
-  const installCodes = document.querySelectorAll(".install-code");
 
-  copyBtns.forEach((btn, index) => {
+  copyBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      const code = installCodes[index]?.textContent?.trim();
+      const card = btn.closest(".install-card");
+      const code = card?.querySelector(".install-code")?.textContent?.trim();
       if (!code) return;
 
       navigator.clipboard
