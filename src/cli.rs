@@ -869,6 +869,9 @@ fn apply_chat_meta(view: &mut ChatView, app: &App, agent: &Agent) {
         &agent.session().meta.title,
         agent.session().meta.usage.total_tokens,
     );
+    if let Some(def) = provider_def_for(app) {
+        view.set_models(models::list(&app.home, def));
+    }
 }
 
 fn chat_intro(app: &App, session: &Session) -> String {
@@ -993,11 +996,14 @@ fn cmd_chat_tui(
             }
             last_interrupt = None;
             let action = view.lock().unwrap().handle_key(key);
-            if action != chat_tui::ChatAction::Submit {
-                painter.redraw();
-                continue;
-            }
-            let text = view.lock().unwrap().take_input();
+            let text = match action {
+                chat_tui::ChatAction::Submit => view.lock().unwrap().take_input(),
+                chat_tui::ChatAction::ModelSelected(model) => format!("/model {model}"),
+                _ => {
+                    painter.redraw();
+                    continue;
+                }
+            };
             if text.is_empty() {
                 painter.redraw();
                 continue;

@@ -779,6 +779,8 @@ pub(crate) enum Key {
     End,
     PageUp,
     PageDown,
+    ScrollUp,
+    ScrollDown,
     Ctrl(char),
     CtrlC,
     Unknown,
@@ -858,6 +860,28 @@ fn parse_escape() -> io::Result<Option<Key>> {
 
 #[cfg(unix)]
 fn parse_csi(sequence: &[u8]) -> Key {
+    // SGR mouse reports look like CSI < b ; x ; y M (press) or m (release).
+    // Wheel buttons are 64 (up) and 65 (down), plus 4/8/16 for Shift/Alt/Ctrl.
+    if sequence.first() == Some(&b'<') {
+        if sequence.last() != Some(&b'M') {
+            return Key::Unknown;
+        }
+        let body = &sequence[1..sequence.len().saturating_sub(1)];
+        let button: u32 = body
+            .split(|b| *b == b';')
+            .next()
+            .map(|digits| {
+                digits
+                    .iter()
+                    .fold(0u32, |n, b| n * 10 + u32::from(b.wrapping_sub(b'0')))
+            })
+            .unwrap_or(0);
+        return match button & !0b11100 {
+            64 => Key::ScrollUp,
+            65 => Key::ScrollDown,
+            _ => Key::Unknown,
+        };
+    }
     match sequence.last().copied() {
         Some(b'A') => Key::Up,
         Some(b'B') => Key::Down,
@@ -1023,6 +1047,26 @@ impl Drop for RawTerminal {
     }
 }
 
+/// Ask the terminal for SGR mouse reports so wheel events arrive as input
+/// instead of cursor keys. Pair with `disable_mouse_reporting` on exit.
+#[cfg(unix)]
+pub(crate) fn enable_mouse_reporting() {
+    print!("\x1b[?1000h\x1b[?1006h");
+    let _ = io::stdout().flush();
+}
+
+#[cfg(unix)]
+pub(crate) fn disable_mouse_reporting() {
+    print!("\x1b[?1006l\x1b[?1000l");
+    let _ = io::stdout().flush();
+}
+
+#[cfg(not(unix))]
+pub(crate) fn enable_mouse_reporting() {}
+
+#[cfg(not(unix))]
+pub(crate) fn disable_mouse_reporting() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1087,5 +1131,19 @@ mod tests {
         assert!(frame.len() <= 10);
         assert!(frame.iter().all(|line| visible_width(line) <= 40));
         std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn sgr_mouse_wheel_reports_scroll_keys() {
+        assert_eq!(parse_csi(b"<64;10;5M"), Key::ScrollUp);
+        assert_eq!(parse_csi(b"<65;10;5M"), Key::ScrollDown);
+        // Shift+wheel carries the Shift modifier bit (4).
+        assert_eq!(parse_csi(b"<68;10;5M"), Key::ScrollUp);
+        // Release events and plain clicks are not scroll keys.
+        assert_eq!(parse_csi(b"<64;10;5m"), Key::Unknown);
+        assert_eq!(parse_csi(b"<0;10;5M"), Key::Unknown);
+        // Ordinary keys are unaffected.
+        assert_eq!(parse_csi(b"5~"), Key::PageUp);
+        assert_eq!(parse_csi(b"A"), Key::Up);
     }
 }

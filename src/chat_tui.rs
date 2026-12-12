@@ -21,7 +21,10 @@ use crate::permissions::ConfirmOutcome;
 use crate::session::Message;
 #[cfg(unix)]
 use crate::tui::RawTerminal;
-use crate::tui::{draw_frame, fit, read_key, terminal_size, visible_width, Key};
+use crate::tui::{
+    disable_mouse_reporting, draw_frame, enable_mouse_reporting, fit, read_key, terminal_size,
+    visible_width, Key,
+};
 use crate::ui::UI;
 use crate::utils::is_tty_stdout;
 
@@ -57,11 +60,13 @@ struct Entry {
 }
 
 /// What the main loop should do after an editing key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
     None,
     Submit,
     Interrupt,
+    /// The user picked this entry from the `/model` picker.
+    ModelSelected(String),
 }
 
 /// The conversation, editor, and status shown by the chat screen.
@@ -86,6 +91,8 @@ pub struct ChatView {
     status: String,
     show_help: bool,
     confirm: Option<ConfirmPrompt>,
+    models: Vec<String>,
+    picker: Option<ModelPicker>,
     color: bool,
     renderer: UI,
     last_width: Cell<usize>,
@@ -98,6 +105,13 @@ struct ConfirmPrompt {
     tool: String,
     description: String,
     dangerous: bool,
+}
+
+/// Arrow-key selection list shown by `/model`.
+#[derive(Clone, Debug)]
+struct ModelPicker {
+    items: Vec<String>,
+    selected: usize,
 }
 
 impl ChatView {
@@ -123,6 +137,8 @@ impl ChatView {
             status: String::new(),
             show_help: false,
             confirm: None,
+            models: Vec::new(),
+            picker: None,
             color: is_tty_stdout() && std::env::var_os("NO_COLOR").is_none(),
             renderer,
             last_width: Cell::new(80),
@@ -183,12 +199,26 @@ impl ChatView {
         self.entries.push(Entry { kind, rendered });
         if self.entries.len() > MAX_ENTRIES {
             let drop = self.entries.len() - MAX_ENTRIES;
+            // Keep the same text under the cursor when old entries fall off
+            // the top: dropping them pulls the view down by their height.
+            if self.scroll > 0 {
+                let width = self.last_width.get();
+                if width > 0 {
+                    let removed: usize = self.entries[..drop]
+                        .iter()
+                        .map(|entry| self.entry_lines(entry, width).len() + 1)
+                        .sum();
+                    self.scroll = self.scroll.saturating_sub(removed);
+                }
+            }
             self.entries.drain(0..drop);
         }
         if self.scroll > 0 {
             let width = self.last_width.get();
-            let added = self.entry_lines(self.entries.last().unwrap(), width).len() + 1;
-            self.scroll = self.scroll.saturating_add(added);
+            if width > 0 {
+                let added = self.entry_lines(self.entries.last().unwrap(), width).len() + 1;
+                self.scroll = self.scroll.saturating_add(added);
+            }
         }
     }
 
@@ -291,15 +321,97 @@ impl ChatView {
         self.confirm = None;
     }
 
+    /// Replace the list offered by the `/model` picker.
+    pub fn set_models(&mut self, models: Vec<String>) {
+        self.models = models;
+    }
+
+    /// Open the arrow-key model picker, starting on the current model.
+    pub fn open_model_picker(&mut self) {
+        if self.models.is_empty() {
+            self.push(
+                EntryKind::Info,
+                "No models are available for this provider yet. Run /models sync to refresh the list.",
+            );
+            return;
+        }
+        let selected = self
+            .models
+            .iter()
+            .position(|model| model == &self.model)
+            .unwrap_or(0);
+        self.picker = Some(ModelPicker {
+            items: self.models.clone(),
+            selected,
+        });
+    }
+
+    fn picker_key(&mut self, key: Key) -> ChatAction {
+        let Some(picker) = self.picker.as_mut() else {
+            return ChatAction::None;
+        };
+        let last = picker.items.len().saturating_sub(1);
+        match key {
+            Key::Enter => {
+                let picker = self.picker.take().unwrap();
+                match picker.items.get(picker.selected) {
+                    Some(model) => ChatAction::ModelSelected(model.clone()),
+                    None => ChatAction::None,
+                }
+            }
+            Key::Esc => {
+                self.picker = None;
+                ChatAction::None
+            }
+            Key::Up | Key::Char('k') => {
+                picker.selected = picker.selected.saturating_sub(1);
+                ChatAction::None
+            }
+            Key::Down | Key::Char('j') => {
+                picker.selected = picker.selected.saturating_add(1).min(last);
+                ChatAction::None
+            }
+            Key::PageUp => {
+                picker.selected = picker.selected.saturating_sub(10);
+                ChatAction::None
+            }
+            Key::PageDown => {
+                picker.selected = picker.selected.saturating_add(10).min(last);
+                ChatAction::None
+            }
+            Key::Home => {
+                picker.selected = 0;
+                ChatAction::None
+            }
+            Key::End => {
+                picker.selected = last;
+                ChatAction::None
+            }
+            Key::CtrlC => ChatAction::Interrupt,
+            _ => ChatAction::None,
+        }
+    }
+
     #[cfg(test)]
     pub fn input(&self) -> &str {
         &self.input
     }
 
     pub fn handle_key(&mut self, key: Key) -> ChatAction {
+        if self.picker.is_some() {
+            return self.picker_key(key);
+        }
         match key {
             Key::Enter => {
-                if self.input.trim().is_empty() {
+                let trimmed = self.input.trim();
+                if trimmed.eq_ignore_ascii_case("/model") {
+                    self.input.clear();
+                    self.cursor = 0;
+                    self.history_cursor = None;
+                    self.push_history("/model");
+                    self.open_model_picker();
+                    ChatAction::None
+                } else if trimmed.is_empty() {
                     ChatAction::None
                 } else {
                     ChatAction::Submit
@@ -356,11 +468,21 @@ impl ChatView {
                 ChatAction::None
             }
             Key::PageUp => {
-                self.scroll_up(8);
+                let page = self.page_amount();
+                self.scroll_up(page);
                 ChatAction::None
             }
             Key::PageDown => {
-                self.scroll_down(8);
+                let page = self.page_amount();
+                self.scroll_down(page);
+                ChatAction::None
+            }
+            Key::ScrollUp => {
+                self.scroll_up(3);
+                ChatAction::None
+            }
+            Key::ScrollDown => {
+                self.scroll_down(3);
                 ChatAction::None
             }
             Key::Ctrl('a') => {
@@ -404,15 +526,27 @@ impl ChatView {
         self.history_cursor = None;
         self.history_draft.clear();
         if !text.is_empty() {
-            if self.history.last().map(String::as_str) != Some(text.as_str()) {
-                self.history.push(text.clone());
-                if self.history.len() > 200 {
-                    self.history.remove(0);
-                }
-            }
+            self.push_history(&text);
             self.scroll = 0;
         }
         text
+    }
+
+    fn push_history(&mut self, text: &str) {
+        if text.is_empty() || self.history.last().map(String::as_str) == Some(text) {
+            return;
+        }
+        self.history.push(text.to_string());
+        if self.history.len() > 200 {
+            self.history.remove(0);
+        }
+    }
+
+    fn page_amount(&self) -> usize {
+        match self.last_body.get() {
+            n if n > 1 => n,
+            _ => 8,
+        }
     }
 
     pub fn scroll_up(&mut self, amount: usize) {
@@ -543,6 +677,9 @@ impl ChatView {
         if let Some(prompt) = &self.confirm {
             self.overlay_confirm(&mut body, inner, prompt);
         }
+        if let Some(picker) = &self.picker {
+            self.overlay_model_picker(&mut body, inner, picker);
+        }
         body.resize(body_height, String::new());
         for line in body {
             lines.push(format!("│{}│", fit(&line, inner)));
@@ -623,7 +760,8 @@ impl ChatView {
             self.section("Keys", width),
             " Enter         send a message".to_string(),
             " ↑ / ↓         recall input history".to_string(),
-            " PgUp / PgDn   scroll the conversation".to_string(),
+            " PgUp / PgDn   scroll a page".to_string(),
+            " wheel         scroll the conversation".to_string(),
             " ← / →         move the cursor".to_string(),
             " Home / End    start or end of the line".to_string(),
             " Ctrl+A / E    start or end of the line".to_string(),
@@ -637,7 +775,7 @@ impl ChatView {
             " /help         list every command".to_string(),
             " /new          start a new session".to_string(),
             " /sessions     list saved sessions".to_string(),
-            " /model        change the model".to_string(),
+            " /model        pick a model with arrow keys".to_string(),
             " /connectors   use connected services".to_string(),
             " /quit         leave the chat".to_string(),
             String::new(),
@@ -653,6 +791,12 @@ impl ChatView {
             return format!(
                 "{prompt}{}",
                 self.paint("2", "permission prompt — choose above")
+            );
+        }
+        if self.picker.is_some() {
+            return format!(
+                "{prompt}{}",
+                self.paint("2", "choose a model above — ↑↓ then Enter")
             );
         }
         if self.busy {
@@ -697,6 +841,15 @@ impl ChatView {
                 self.paint("2", "[Esc] cancel")
             );
         }
+        if let Some(picker) = &self.picker {
+            return format!(
+                " {} · {} · {} · {}",
+                self.paint("2", "↑↓ select model"),
+                self.paint("2", "Enter confirm"),
+                self.paint("2", "Esc cancel"),
+                self.paint("2", &format!("{} models", picker.items.len()))
+            );
+        }
         if self.busy {
             let frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             let frame = frames[self.spinner % frames.len()];
@@ -719,11 +872,16 @@ impl ChatView {
                 self.paint("2", &format!("{} tokens", self.tokens))
             );
         }
+        let scroll_hint = if self.scroll > 0 {
+            self.paint("33", &format!("↑ {} lines above · PgDn ↓", self.scroll))
+        } else {
+            self.paint("2", "PgUp/PgDn scroll")
+        };
         format!(
             " {} · {} · {} · {}",
             self.paint("2", "Enter send"),
             self.paint("2", "↑↓ history"),
-            self.paint("2", "PgUp/PgDn scroll"),
+            scroll_hint,
             self.paint("2", &format!("{} tokens", self.tokens))
         )
     }
@@ -819,6 +977,58 @@ impl ChatView {
     fn modal_line(&self, text: &str, width: usize) -> String {
         let inner = width.saturating_sub(2);
         format!("│{}│", fit(&format!(" {text}"), inner))
+    }
+
+    fn overlay_model_picker(&self, body: &mut [String], width: usize, picker: &ModelPicker) {
+        let modal_width = width.saturating_sub(4).clamp(24, 76);
+        let visible = body.len().saturating_sub(5).clamp(1, 10);
+        let count = picker.items.len();
+        let start = if count <= visible || picker.selected < visible {
+            0
+        } else {
+            (picker.selected + 1 - visible).min(count - visible)
+        };
+        let end = (start + visible).min(count);
+
+        let mut modal = Vec::new();
+        let title = format!("┌─ Select model ({}/{})", picker.selected + 1, count);
+        let dashes = modal_width.saturating_sub(visible_width(&title) + 1);
+        modal.push(self.paint("1;36", &format!("{title}{}", "─".repeat(dashes))));
+        modal[0].push('┐');
+        if start > 0 {
+            modal.push(self.modal_line("↑ more above", modal_width));
+        }
+        for (offset, model) in picker.items[start..end].iter().enumerate() {
+            let index = start + offset;
+            let current = model == &self.model;
+            let suffix = if current { "  ● current" } else { "" };
+            let text = if index == picker.selected {
+                self.paint("1;36", &format!("› {model}{suffix}"))
+            } else {
+                format!("  {model}{suffix}")
+            };
+            modal.push(self.modal_line(&text, modal_width));
+        }
+        if end < count {
+            modal.push(self.modal_line("↓ more below", modal_width));
+        }
+        modal.push(self.modal_line("", modal_width));
+        modal.push(self.modal_line("↑↓/jk select · Enter confirm · Esc cancel", modal_width));
+        modal.push(self.paint(
+            "1;36",
+            &format!("└{}┘", "─".repeat(modal_width.saturating_sub(2))),
+        ));
+        let modal_height = modal.len();
+        if modal_height == 0 || body.is_empty() {
+            return;
+        }
+        let top = body.len().saturating_sub(modal_height) / 2;
+        for (index, line) in modal.into_iter().enumerate() {
+            if let Some(slot) = body.get_mut(top + index) {
+                let left = width.saturating_sub(modal_width) / 2;
+                *slot = format!("{}{}", " ".repeat(left), line);
+            }
+        }
     }
 
     fn small_frame(&self, width: usize, height: usize) -> Vec<String> {
@@ -1082,6 +1292,7 @@ impl ChatTerminal {
         #[cfg(unix)]
         {
             let raw = RawTerminal::enter()?;
+            enable_mouse_reporting();
             let input = Input::spawn();
             Ok(Self { _raw: raw, input })
         }
@@ -1105,6 +1316,7 @@ impl ChatTerminal {
 
 impl Drop for ChatTerminal {
     fn drop(&mut self) {
+        disable_mouse_reporting();
         self.input.stop();
     }
 }
@@ -1366,6 +1578,112 @@ mod tests {
         assert!(joined.contains("bash"));
         assert!(joined.contains("dangerous"));
         assert!(frame.iter().all(|line| visible_width(line) <= 100));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    fn type_text(v: &mut ChatView, text: &str) {
+        for ch in text.chars() {
+            v.handle_key(Key::Char(ch));
+        }
+    }
+
+    #[test]
+    fn model_picker_selects_with_arrow_keys() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.set_models(vec![
+            "alpha".to_string(),
+            "beta".to_string(),
+            "gamma".to_string(),
+        ]);
+        v.update_meta("ollama", "beta", "full", "abc123", "chat", 0);
+        type_text(&mut v, "/model");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::None);
+        assert_eq!(v.input(), "");
+        let joined = v.frame(100, 30).join("\n");
+        assert!(joined.contains("Select model"));
+        assert!(joined.contains("› beta"));
+        assert!(joined.contains("current"));
+
+        assert_eq!(v.handle_key(Key::Down), ChatAction::None);
+        assert_eq!(
+            v.handle_key(Key::Enter),
+            ChatAction::ModelSelected("gamma".to_string())
+        );
+        // The picker is closed: typing edits the input again.
+        v.handle_key(Key::Char('x'));
+        assert_eq!(v.input(), "x");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn model_picker_escape_cancels_without_submitting() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.set_models(vec!["alpha".to_string(), "beta".to_string()]);
+        type_text(&mut v, "/model");
+        v.handle_key(Key::Enter);
+        assert_eq!(v.handle_key(Key::Esc), ChatAction::None);
+        type_text(&mut v, "hi");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::Submit);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn model_command_without_models_reports_instead_of_opening() {
+        let home = temp_home();
+        let mut v = view(&home);
+        type_text(&mut v, "/model");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::None);
+        let joined = v.frame(100, 30).join("\n");
+        assert!(joined.contains("No models"));
+        assert!(!joined.contains("Select model"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn model_picker_window_stays_bounded_with_long_lists() {
+        let home = temp_home();
+        let mut v = view(&home);
+        let models: Vec<String> = (0..25).map(|i| format!("model-{i:02}")).collect();
+        v.set_models(models);
+        v.open_model_picker();
+        v.handle_key(Key::End);
+        let frame = v.frame(100, 30);
+        assert_eq!(frame.len(), 30);
+        assert!(frame.iter().all(|line| visible_width(line) <= 100));
+        let joined = frame.join("\n");
+        assert!(joined.contains("(25/25)"));
+        assert!(joined.contains("› model-24"));
+        assert!(joined.contains("more above"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn page_and_wheel_scrolling_move_and_clamp() {
+        let home = temp_home();
+        let mut v = view(&home);
+        for i in 0..40 {
+            v.push(EntryKind::Info, &format!("entry {i}"));
+        }
+        v.frame(80, 20);
+        // 40 one-line entries plus separators, minus the trailing blank.
+        let max_scroll = v.last_total.get() - v.last_body.get();
+        assert!(max_scroll > 20);
+
+        v.handle_key(Key::PageUp);
+        assert_eq!(v.scroll, v.last_body.get());
+        v.handle_key(Key::ScrollUp);
+        assert_eq!(v.scroll, v.last_body.get() + 3);
+        v.handle_key(Key::ScrollDown);
+        assert_eq!(v.scroll, v.last_body.get());
+        v.handle_key(Key::PageDown);
+        assert_eq!(v.scroll, 0);
+
+        for _ in 0..10 {
+            v.handle_key(Key::PageUp);
+        }
+        assert_eq!(v.scroll, max_scroll);
         std::fs::remove_dir_all(&home).ok();
     }
 }
