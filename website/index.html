@@ -4,26 +4,33 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MiniAGI — Your Self-Improving Personal AI Agent</title>
-  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Includes a full-screen terminal dashboard, service connectors, and one-command install." />
+  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Full-screen chat with arrow-key model and provider pickers, a terminal dashboard, service connectors, and one-command install." />
+  <meta name="theme-color" content="#0b0c10" />
+  <meta property="og:title" content="MiniAGI — Your personal AI agent" />
+  <meta property="og:description" content="A minimal, self-improving AI agent in Rust, with a full-screen chat, arrow-key model/provider pickers, and a terminal dashboard." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236366f1'/%3E%3Ctext x='32' y='44' font-family='monospace' font-size='34' font-weight='700' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
 
   <!-- Navigation -->
   <nav class="navbar">
     <div class="nav-container">
       <a href="#" class="nav-logo">Mini<span class="logo-accent">AGI</span></a>
-      <ul class="nav-links">
+      <ul class="nav-links" id="navLinks">
         <li><a href="#features">Features</a></li>
+        <li><a href="#chat">Chat</a></li>
         <li><a href="#dashboard">Dashboard</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="#about">About</a></li>
         <li><a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="nav-btn">GitHub</a></li>
       </ul>
-      <button class="nav-toggle" aria-label="Toggle menu">
+      <button class="nav-toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="navLinks">
         <span></span><span></span><span></span>
       </button>
     </div>
@@ -44,7 +51,7 @@
           <a href="#install" class="btn btn-primary">Install MiniAGI</a>
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-outline">View on GitHub</a>
         </div>
-        <a href="#dashboard" class="hero-note">New in 4.0 · meet the full-screen dashboard →</a>
+        <a href="#chat" class="hero-note">New in 4.3 · arrow-key /model &amp; /provider pickers →</a>
         <div class="hero-install">
           <div class="install-card">
             <div class="install-header">
@@ -57,7 +64,7 @@
         </div>
       </div>
       <div class="hero-visual">
-        <div class="terminal-card">
+        <div class="terminal-card" role="img" aria-label="MiniAGI chat session: the agent runs bash commands and saves a machine profile to memory">
           <div class="terminal-header">
             <div class="dot dot-red"></div>
             <div class="dot dot-yellow"></div>
@@ -78,6 +85,76 @@
     </div>
   </header>
 
+  <main id="main">
+  <!-- Chat -->
+  <section id="chat" class="section section-alt" aria-labelledby="chat-title">
+    <div class="container">
+      <div class="section-header reveal">
+        <span class="eyebrow">New in v4.1 · refined in v4.3</span>
+        <h2 class="section-title" id="chat-title">A real editor, not a prompt line.</h2>
+        <p class="section-sub">
+          <code>miniagi chat</code> is the default experience: a full-screen chat with an editable
+          input line, persistent history, live status, and pickers you drive with the arrow keys.
+        </p>
+      </div>
+      <div class="dashboard-grid">
+        <div class="tui-window reveal">
+          <div class="terminal-header">
+            <div class="dot dot-red"></div>
+            <div class="dot dot-yellow"></div>
+            <div class="dot dot-green"></div>
+            <span>miniagi chat</span>
+          </div>
+          <pre class="tui-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="tui-border">┌─ <span class="tui-title">MiniAGI 4.3.0 · chat</span> ─────────────── <span class="tui-dim">Sat 12 Dec 08:49</span> ─┐</span>
+<span class="tui-border">│</span> <span class="tui-accent">ollama</span> · llama3.2:3b · mode full · chat · 42 tokens     <span class="tui-border">│</span>
+<span class="tui-border">├─────────────────────────────────────────────────────────┤</span>
+<span class="tui-border">│</span> <span class="tui-accent">You&gt;</span> profile this machine and save what you learned     <span class="tui-border">│</span>
+<span class="tui-border">│</span>  <span class="tui-dim">→</span> bash uname -a &amp;&amp; free -h                             <span class="tui-border">│</span>
+<span class="tui-border">│</span>  <span class="tui-green">✓</span> bash exit_code: 0                                    <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-green">MiniAGI</span> Machine profile saved: Void Linux, 8 CPUs,      <span class="tui-border">│</span>
+<span class="tui-border">│</span>                                                         <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">┌─ Select model (2/4)────────────────┐</span>          <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">│</span>   llama3.2:3b  <span class="tui-dim">● current</span>           <span class="tui-title">│</span>          <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">│</span> <span class="tui-accent">› qwen2.5:7b</span>                     <span class="tui-title">│</span>            <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">│</span>   mistral:latest                 <span class="tui-title">│</span>            <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">│</span>   phi4:latest                    <span class="tui-title">│</span>            <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">│</span> <span class="tui-dim">↑↓/jk select · Enter · Esc</span>       <span class="tui-title">│</span>            <span class="tui-border">│</span>
+<span class="tui-border">│</span>         <span class="tui-title">└────────────────────────────────────┘</span>          <span class="tui-border">│</span>
+<span class="tui-border">├─────────────────────────────────────────────────────────┤</span>
+<span class="tui-border">│</span> <span class="tui-accent">You&gt;</span> /model                                             <span class="tui-border">│</span>
+<span class="tui-border">│</span> <span class="tui-dim">Enter send · ↑↓ history · PgUp/PgDn scroll · 42 tokens</span>  <span class="tui-border">│</span>
+<span class="tui-border">└─────────────────────────────────────────────────────────┘</span></pre>
+        </div>
+        <div class="dashboard-copy reveal">
+          <h3>Chat that feels like an editor.</h3>
+          <ul class="dashboard-list">
+            <li><strong>Editor</strong><span>Unicode-aware editing, word delete, and persistent input history — <kbd>↑</kbd>/<kbd>↓</kbd> recalls commands and restores your draft.</span></li>
+            <li><strong>Pickers</strong><span>Bare <code>/model</code> and <code>/provider</code> open arrow-key lists pre-selected on the current setting. Enter applies, Esc cancels — or type <code>/provider set ollama</code> directly.</span></li>
+            <li><strong>Scrolling</strong><span>Mouse wheel and <kbd>PgUp</kbd>/<kbd>PgDn</kbd> scroll a page at a time, with a status-bar hint when you're away from the bottom.</span></li>
+            <li><strong>Permissions</strong><span>Dangerous tool calls prompt in-terminal (<kbd>y</kbd> allow · <kbd>n</kbd> deny · <kbd>a</kbd> always) without losing your place.</span></li>
+            <li><strong>Rendering</strong><span>Cell-accurate text: CJK, emoji, and combining characters line up exactly, in a frame that redraws cleanly at any size.</span></li>
+          </ul>
+          <div class="key-row">
+            <span><kbd>↑</kbd>/<kbd>↓</kbd> history &amp; pickers</span>
+            <span><kbd>PgUp</kbd>/<kbd>PgDn</kbd> scroll</span>
+            <span>wheel scrolls</span>
+            <span><kbd>Ctrl</kbd>+<kbd>G</kbd> keys &amp; commands</span>
+            <span><kbd>Ctrl</kbd>+<kbd>C</kbd> cancel, twice quits</span>
+            <span><kbd>Esc</kbd> clear / close</span>
+          </div>
+          <div class="install-card dashboard-install">
+            <div class="install-header">
+              <span class="install-label">Start chatting</span>
+              <button class="copy-btn" id="copyBtn4" aria-label="Copy chat command">Copy</button>
+            </div>
+            <code class="install-code" id="installCode4">miniagi chat</code>
+            <p class="install-hint">The default experience. Falls back to a line-based chat when stdout is not a terminal.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Features -->
   <section id="features" class="section">
     <div class="container">
@@ -86,6 +163,11 @@
         <p class="section-sub">A capable operator, not just a chatbot.</p>
       </div>
       <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-icon">💬</div>
+          <h3>Full-screen chat</h3>
+          <p>The default <code>miniagi chat</code> is a terminal editor: persistent history, mouse-wheel and page scrolling, in-chat permission prompts, and arrow-key pickers for <code>/model</code> and <code>/provider</code>.</p>
+        </div>
         <div class="feature-card">
           <div class="feature-icon">🖥️</div>
           <h3>Full PC access</h3>
@@ -104,7 +186,7 @@
         <div class="feature-card">
           <div class="feature-icon">🦀</div>
           <h3>Rust, single binary</h3>
-          <p>No Python runtime, no virtualenv, no Node. One dependency-light binary, around 27k lines of straightforward Rust.</p>
+          <p>No Python runtime, no virtualenv, no Node. One dependency-light binary, around 29k lines of straightforward Rust.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🧭</div>
@@ -198,7 +280,7 @@
   </section>
 
   <!-- Install -->
-  <section id="install" class="section section-alt">
+  <section id="install" class="section">
     <div class="container">
       <div class="section-header">
         <h2 class="section-title">Install MiniAGI</h2>
@@ -237,7 +319,7 @@
             that lives on your computer. It operates through real tools, remembers what it learns, and improves its own skills.
           </p>
           <p>
-            It's kept deliberately compact and dependency-light, with a full-screen terminal dashboard,
+            It's kept deliberately compact and dependency-light, with a full-screen chat and terminal dashboard,
             honest self-evaluation, durable plans for multi-turn work, service connectors, and background
             autonomy via <code>miniagi watch</code>. MiniAGI is open source and MIT licensed.
           </p>
@@ -249,7 +331,7 @@
             <div class="stat-label">Latest release</div>
           </div>
           <div class="stat">
-            <div class="stat-number">~27k</div>
+            <div class="stat-number">~29k</div>
             <div class="stat-label">Lines of Rust</div>
           </div>
           <div class="stat">
@@ -265,6 +347,8 @@
     </div>
   </section>
 
+  </main>
+
   <!-- Footer -->
   <footer class="footer">
     <div class="container">
@@ -276,6 +360,7 @@
         <div class="footer-links">
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener">GitHub</a>
           <a href="#features">Features</a>
+          <a href="#chat">Chat</a>
           <a href="#dashboard">Dashboard</a>
           <a href="#install">Install</a>
           <a href="#about">About</a>

@@ -168,6 +168,9 @@ code {
   position: relative;
   padding: 6rem 0 7rem;
   overflow: hidden;
+  background:
+    radial-gradient(640px 320px at 12% 0%, rgba(99, 102, 241, 0.16), transparent 62%),
+    radial-gradient(720px 360px at 92% 8%, rgba(168, 85, 247, 0.11), transparent 62%);
 }
 
 .hero-container {
@@ -775,5 +778,87 @@ kbd {
   .dashboard-list li {
     grid-template-columns: 1fr;
     gap: 0.15rem;
+  }
+}
+
+/* --- Enhancements: anchor offset, focus, reveal-on-scroll, scrollspy --- */
+.section {
+  scroll-margin-top: 84px;
+}
+
+::selection {
+  background: rgba(99, 102, 241, 0.45);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  background: var(--accent);
+  color: #fff;
+  padding: 0.6rem 1.1rem;
+  border-radius: 0 0 10px 10px;
+  font-weight: 700;
+  transition: top var(--transition);
+}
+
+.skip-link:focus {
+  top: 0;
+}
+
+#chat {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-links a.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Hidden only when JS is available to reveal elements (html.reveal-init),
+   so no-JS visitors always see the full page. */
+html.reveal-init .reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+html.reveal-init .reveal.in-view {
+  opacity: 1;
+  transform: none;
+}
+
+.features-grid .reveal:nth-child(2) { transition-delay: 0.05s; }
+.features-grid .reveal:nth-child(3) { transition-delay: 0.1s; }
+.features-grid .reveal:nth-child(4) { transition-delay: 0.15s; }
+.features-grid .reveal:nth-child(5) { transition-delay: 0.2s; }
+.features-grid .reveal:nth-child(6) { transition-delay: 0.25s; }
+.features-grid .reveal:nth-child(7) { transition-delay: 0.3s; }
+.features-grid .reveal:nth-child(8) { transition-delay: 0.35s; }
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  html.reveal-init .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .feature-card:hover,
+  .btn-primary:hover,
+  .hero-note:hover {
+    transform: none;
   }
 }

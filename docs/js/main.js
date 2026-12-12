@@ -5,6 +5,8 @@
 document.addEventListener("DOMContentLoaded", () => {
   setupCopyButtons();
   setupMobileNav();
+  setupReveal();
+  setupScrollSpy();
 });
 
 /* --- Copy install command to clipboard --- */
@@ -68,6 +70,7 @@ function setupMobileNav() {
   toggle.addEventListener("click", () => {
     const isOpen = links.style.display === "flex";
     links.style.display = isOpen ? "none" : "flex";
+    toggle.setAttribute("aria-expanded", String(!isOpen));
     links.style.flexDirection = "column";
     links.style.position = "absolute";
     links.style.top = "70px";
@@ -83,6 +86,57 @@ function setupMobileNav() {
   links.querySelectorAll("a").forEach((a) => {
     a.addEventListener("click", () => {
       links.style.display = "none";
+      toggle.setAttribute("aria-expanded", "false");
     });
   });
+}
+
+/* --- Reveal-on-scroll (progressive enhancement) --- */
+function setupReveal() {
+  const targets = document.querySelectorAll(
+    ".reveal, .section-header, .feature-card, .tui-window, .dashboard-copy, .install-card, .install-steps, .about-text, .stat"
+  );
+  if (!targets.length) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!("IntersectionObserver" in window)) return;
+
+  document.documentElement.classList.add("reveal-init");
+  targets.forEach((el) => el.classList.add("reveal"));
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in-view");
+          observer.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12 }
+  );
+  targets.forEach((el) => observer.observe(el));
+}
+
+/* --- Scrollspy: highlight the nav link for the section in view --- */
+function setupScrollSpy() {
+  if (!("IntersectionObserver" in window)) return;
+  const links = document.querySelectorAll('.nav-links a[href^="#"]');
+  const sections = [...links]
+    .map((a) => document.querySelector(a.getAttribute("href")))
+    .filter(Boolean);
+  if (!sections.length) return;
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          links.forEach((a) =>
+            a.classList.toggle("active", a.getAttribute("href") === `#${entry.target.id}`)
+          );
+        }
+      });
+    },
+    { rootMargin: "-40% 0px -55% 0px" }
+  );
+  sections.forEach((section) => observer.observe(section));
 }
