@@ -47,7 +47,11 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   processes.
 - **Honest self-evaluation.** `miniagi eval` exercises the real memory, plan, skill, tool,
   and world-model paths in throwaway directories and logs the result.
-- **Small and legible.** Around 22k lines of straightforward Rust across 31 top-level modules.
+- **Live terminal dashboard.** `miniagi tui` opens a full-screen, keyboard-driven view of
+  runtime, sessions, connectors, skills, goals, plans, triggers, tools, memories, and
+  lessons. It is read-only, makes no model request, and falls back to a static frame when
+  output is piped.
+- **Small and legible.** Around 27k lines of straightforward Rust across 32 top-level modules.
 - **Provider agnostic.** Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, Groq, Mistral, Together, Cerebras, Perplexity,
   Cohere, GitHub Models, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
@@ -245,6 +249,7 @@ miniagi run "summarize this repo and update README"
 miniagi run - < prompt.md       # read the prompt from stdin
 miniagi chat --continue         # resume the latest session
 miniagi chat --session <id>     # resume a specific session
+miniagi tui                     # full-screen dashboard (read-only)
 
 miniagi tools                   # list all tools
 miniagi update --check          # is a newer release available?
@@ -305,6 +310,29 @@ Press **Ctrl+C** while the model is responding to cancel that response and
 return to the prompt. Press it twice while idle to exit the chat. Use the **up and
 down arrow keys** at the prompt to walk through earlier inputs; history is saved in
 `<home>/input_history.txt`.
+
+### Terminal dashboard
+
+`miniagi tui` is a separate, full-screen view of the same home directory. It never
+starts a chat or calls a provider, so it is safe to leave open and useful for
+checking state at a glance.
+
+| Key | Action |
+| --- | --- |
+| `1`–`7` | jump to a view |
+| `Tab` / `→` / `l` | next view |
+| `Shift-Tab` / `←` / `h` | previous view |
+| `r` | reload stores immediately |
+| `?` / `Esc` | toggle help |
+| `q` / `Ctrl+C` | quit |
+
+The seven views are **Overview** (runtime, activity, world model, recent sessions),
+**Sessions**, **Connectors** (including credential readiness, never the secret value),
+**Skills** (versions and measured reliability), **Work** (open goals, active plans, due
+triggers), **Tools** (built-in and custom), and **Knowledge** (memories and lessons).
+Data refreshes every three seconds by default; change that with `miniagi tui --refresh 10`.
+If stdin or stdout is not a terminal, the command prints one static frame instead of
+entering raw mode.
 
 ### Default skills
 
@@ -611,6 +639,7 @@ src/
   secrets.rs      KEY=VALUE parsing, env exposure, redaction
   utils.rs        atomic writes, JSONL, paths, truncation, tokenization
   ui.rs           terminal output and event rendering
+  tui.rs          full-screen read-only dashboard (alternate screen, raw keys)
 tests/agent.rs    integration tests for the loop, tools, permissions, persistence
 ```
 

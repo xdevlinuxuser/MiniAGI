@@ -145,8 +145,6 @@ impl ConnectorKind {
             "send, inbox, test"
         } else if matches!(self, Self::Webhook) {
             "send, validate"
-        } else if matches!(self, Self::Mastodon) {
-            "send, test"
         } else {
             "send, test"
         }
@@ -231,9 +229,7 @@ impl Connector {
                 require_target(self)?;
                 require_secret(self)?;
                 if self.setting("room_id").is_none() {
-                    bail!(
-                        "Matrix connectors need room_id; pass --set room_id=!roomid:server"
-                    );
+                    bail!("Matrix connectors need room_id; pass --set room_id=!roomid:server");
                 }
             }
             ConnectorKind::Mastodon => {
@@ -670,9 +666,14 @@ pub fn send(
             let room_id = connector
                 .setting("room_id")
                 .expect("validated Matrix connector");
-            let homeserver = connector.setting("homeserver").unwrap_or("https://matrix.org");
+            let homeserver = connector
+                .setting("homeserver")
+                .unwrap_or("https://matrix.org");
             let homeserver = homeserver.trim_end_matches('/');
-            let url = format!("{homeserver}/_matrix/client/r0/rooms/{room_id}/send/m.room.text", room_id = urlencoding::encode(room_id));
+            let url = format!(
+                "{homeserver}/_matrix/client/r0/rooms/{room_id}/send/m.room.text",
+                room_id = urlencoding::encode(room_id)
+            );
             let txn_id = format!("miniagi-{}", now_iso());
             let payload = json!({
                 "msgtype": "m.text",
@@ -824,9 +825,14 @@ pub fn test(connector: &Connector, secrets: &Secrets, timeout: u64) -> Result<St
             let room_id = connector
                 .setting("room_id")
                 .expect("validated Matrix connector");
-            let homeserver = connector.setting("homeserver").unwrap_or("https://matrix.org");
+            let homeserver = connector
+                .setting("homeserver")
+                .unwrap_or("https://matrix.org");
             let homeserver = homeserver.trim_end_matches('/');
-            let url = format!("{homeserver}/_matrix/client/r0/rooms/{room_id}/state/m.room.name", room_id = urlencoding::encode(room_id));
+            let url = format!(
+                "{homeserver}/_matrix/client/r0/rooms/{room_id}/state/m.room.name",
+                room_id = urlencoding::encode(room_id)
+            );
             let response = request_json(
                 "GET",
                 &url,
@@ -1065,7 +1071,10 @@ fn render_matrix_messages(chunk: &[Value], limit: usize) -> String {
             continue;
         }
         let content = event.get("content").unwrap_or(&Value::Null);
-        let sender = event.get("sender").and_then(Value::as_str).unwrap_or("unknown");
+        let sender = event
+            .get("sender")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
         let text = content
             .get("body")
             .and_then(Value::as_str)

@@ -110,7 +110,11 @@ fn render_bar(points: &[Point], width: u32, height: u32, color: &str, title: &st
 
 fn render_line(points: &[Point], width: u32, height: u32, color: &str, title: &str) -> String {
     let max = points.iter().map(|p| p.value).fold(0f64, f64::max).max(1.0);
-    let min = points.iter().map(|p| p.value).fold(f64::INFINITY, f64::min).min(0.0);
+    let min = points
+        .iter()
+        .map(|p| p.value)
+        .fold(f64::INFINITY, f64::min)
+        .min(0.0);
     let bottom = height as f64 - 30.0;
     let left = 50.0;
     let right = width as f64 - 20.0;
@@ -261,16 +265,27 @@ impl Tool for ChartTool {
                 render_pie(&points, width, height, &colors, &title)
             }
             other => {
-                return ToolResult::fail(format!("Error: unknown chart type '{other}'. Use bar, line, or pie."));
+                return ToolResult::fail(format!(
+                    "Error: unknown chart type '{other}'. Use bar, line, or pie."
+                ));
             }
         };
 
         if let Some(path) = string_arg(args, "save") {
             let path = crate::utils::resolve_path(&ctx.app.cwd(), &path);
             if let Err(error) = std::fs::write(&path, &svg) {
-                return ToolResult::fail(format!("Error: cannot write {}: {error}", path.display()));
+                return ToolResult::fail(format!(
+                    "Error: cannot write {}: {error}",
+                    path.display()
+                ));
             }
-            return ToolResult::ok(format!("wrote {}x{} {} chart to {}", width, height, chart_type, path.display()));
+            return ToolResult::ok(format!(
+                "wrote {}x{} {} chart to {}",
+                width,
+                height,
+                chart_type,
+                path.display()
+            ));
         }
 
         ToolResult::ok(svg)
@@ -303,8 +318,7 @@ mod tests {
 
         let config = Config::default();
         let secrets = Secrets::load(&home.join("SECRETS.md"));
-        let permissions =
-            Arc::new(PermissionManager::new("full", &home, None, secrets.clone()));
+        let permissions = Arc::new(PermissionManager::new("full", &home, None, secrets.clone()));
         let app = Arc::new(App::new(
             home.clone(),
             work.clone(),

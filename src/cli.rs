@@ -225,6 +225,12 @@ enum Command {
         #[arg(long)]
         ping: bool,
     },
+    /// Open the full-screen terminal dashboard.
+    Tui {
+        /// Seconds between automatic data refreshes (1-60).
+        #[arg(long, default_value_t = 3)]
+        refresh: u64,
+    },
     /// Show what this machine can actually do.
     Capabilities {
         /// Print the full graph as JSON.
@@ -629,6 +635,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
         Some(Command::Eval { ping }) => cmd_eval(&options, ping),
+        Some(Command::Tui { refresh }) => cmd_tui(&options, refresh),
         Some(Command::Capabilities { json }) => cmd_capabilities(&options, json),
         Some(Command::Setup {
             provider,
@@ -899,6 +906,23 @@ fn save_transcript(home: &Path, session: &mut Session, ui: &UI) -> Option<PathBu
     }
 }
 
+fn warn_if_model_unlisted(app: &App, ui: &UI) {
+    let Some(def) = provider_def_for(app) else {
+        return;
+    };
+    let cache = ModelCache::load(&app.home);
+    let Some(models) = cache.get(def.id) else {
+        return;
+    };
+    let model = app.model();
+    if !models.is_empty() && !models.iter().any(|known| known == &model) {
+        ui.warn(&format!(
+            "model '{model}' is not in the synced list for {}. Run /models sync to refresh, or check the spelling.",
+            def.label
+        ));
+    }
+}
+
 /// Change an interactive setting. Shared by `/set` and the older one-off
 /// commands (`/model`, `/provider`, `/mode`, `/cwd`).
 fn apply_setting(
@@ -930,6 +954,7 @@ fn apply_setting(
                 options.model = Some(value.to_string());
                 rebuild(options, app, agent, ui)?;
                 ui.success(&format!("Model: {}", app.model()));
+                warn_if_model_unlisted(app, ui);
             }
         }
         "provider" => {
@@ -1687,7 +1712,10 @@ fn show_models(
 
     let cache = ModelCache::load(home);
     let cached = cache.get(def.id);
-    let list = cached.cloned().unwrap_or_else(|| models::fallback(def));
+    let list = match cached {
+        Some(models) => models::filter_chat(models),
+        None => models::filter_chat(&models::fallback(def)),
+    };
     let base = base_override
         .filter(|value| !value.trim().is_empty())
         .or_else(|| (!def.base_url.is_empty()).then_some(def.base_url))
@@ -2798,6 +2826,11 @@ fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
         bail!("{} self-check(s) failed", report.failed());
     }
     Ok(())
+}
+
+fn cmd_tui(options: &Options, refresh: u64) -> Result<()> {
+    ensure_home(&options.home, false)?;
+    crate::tui::run(&options.home, &options.cwd, refresh)
 }
 
 fn cmd_capabilities(options: &Options, json: bool) -> Result<()> {

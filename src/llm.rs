@@ -110,6 +110,27 @@ pub trait Provider: Send + Sync {
     ) -> Result<LlmResponse>;
 }
 
+/// True when a provider error means the request was rejected for exceeding a
+/// token or context limit. Providers word this differently, so match the
+/// stable fragments rather than one vendor's message.
+pub fn is_token_limit_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    const MARKERS: &[&str] = &[
+        "request too large",
+        "request_too_large",
+        "context_length_exceeded",
+        "maximum context length",
+        "context length",
+        "too many tokens",
+        "reduce the length",
+        "input is too long",
+        "prompt is too long",
+        "token limit",
+        "tokens per request",
+    ];
+    MARKERS.iter().any(|marker| lower.contains(marker))
+}
+
 fn post_json(
     url: &str,
     payload: &Value,
@@ -1677,5 +1698,18 @@ mod tests {
         let legacy: ToolCall =
             serde_json::from_str(r#"{"id":"a","name":"b","arguments":{}}"#).unwrap();
         assert!(legacy.extra_content.is_none());
+    }
+
+    #[test]
+    fn recognizes_token_limit_errors() {
+        assert!(is_token_limit_error(
+            r#"HTTP 413: {"error":{"message":"Request too large for model `openai/gpt-oss-20b`... Limit 8000, Requested 9356"}}"#
+        ));
+        assert!(is_token_limit_error(
+            "provider error: context_length_exceeded: maximum context length is 8192 tokens"
+        ));
+        assert!(is_token_limit_error("input is too long for this model"));
+        assert!(!is_token_limit_error("HTTP 401: invalid api key"));
+        assert!(!is_token_limit_error("network error: timed out"));
     }
 }

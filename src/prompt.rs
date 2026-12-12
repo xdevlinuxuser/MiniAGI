@@ -128,3 +128,68 @@ verify the result, and return a concise final answer. Do not ask the user questi
     }
     prompt
 }
+
+/// A deliberately small system prompt for providers with tight per-request
+/// token budgets. It keeps the identity, environment, current work, and the
+/// rules that prevent unsafe or dishonest behavior, and drops the large
+/// world, capability, skill, and goal blocks.
+pub fn build_compact_system_prompt(
+    app: &App,
+    messages: &[Message],
+    context_summary: &str,
+    depth: usize,
+) -> String {
+    let query = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .map(|message| message.content.clone())
+        .unwrap_or_default();
+    let memory = app.memory.prompt_block(&query, 6, 1200);
+    let lessons = app.lessons.prompt_block(&query, 3, 800);
+    let plans = app.plans.prompt_block(600);
+    let context_summary = if context_summary.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\n# EARLIER CONTEXT SUMMARY\n{}\n", context_summary.trim())
+    };
+    let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let mut prompt = format!(
+        "You are MiniAGI by {author}, a compact self-improving agent running as a CLI on this computer. \
+Be direct, verify claims with tools, and finish the task.\n\n\
+# ENVIRONMENT\n\
+- OS: {os}\n\
+- Working directory: {cwd}\n\
+- Home: {home}\n\
+- Model: {model}\n\
+- Permission mode: {mode}\n\
+{context_summary}\n\
+# ACTIVE PLANS\n{plans}\n\n\
+# LESSONS\n{lessons}\n\n\
+# MEMORY\n{memory}\n\n\
+# CORE RULES\n\
+- Inspect before assuming. Use read/list/glob/grep instead of guessing.\n\
+- Use bash for real work. State destructive plans first.\n\
+- Keep todo current for multi-step work; use plan for work spanning turns.\n\
+- Verify changes with tests or by reading the result.\n\
+- Never print or transmit values from SECRETS.md. They are redacted automatically.\n\
+- Do not modify SOUL.md or AGENTS.md without asking the user.\n\
+- Be warm, concise, honest, and human. Emojis are fine, but the answer comes first.\n\
+- Answer without a tool when you already have enough information.\n",
+        author = AUTHOR,
+        os = os,
+        cwd = app.cwd().display(),
+        home = app.home.display(),
+        model = app.provider_label(),
+        mode = app.permission_mode(),
+        plans = plans,
+        lessons = lessons,
+        memory = memory,
+    );
+    if depth > 0 {
+        prompt.push_str(
+            "\n# SUBAGENT MODE\nComplete the assigned task autonomously and return a concise final answer. Do not ask the user questions.\n",
+        );
+    }
+    prompt
+}

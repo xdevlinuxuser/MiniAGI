@@ -185,6 +185,33 @@ impl ToolRegistry {
             .collect()
     }
 
+    /// A small core toolset used when a provider rejects a request for being
+    /// too large. Keeping the schemas short often brings the request back
+    /// under the limit without losing the tools needed to finish the task.
+    pub fn compact_schemas(&self) -> Vec<Value> {
+        const CORE: &[&str] = &[
+            "bash",
+            "read",
+            "write",
+            "edit",
+            "list",
+            "glob",
+            "grep",
+            "todo",
+            "remember",
+            "plan",
+            "websearch",
+            "webfetch",
+            "connector",
+        ];
+        self.builtins
+            .iter()
+            .chain(self.custom_snapshot().iter())
+            .filter(|tool| CORE.contains(&tool.name()))
+            .map(|tool| tool.schema())
+            .collect()
+    }
+
     pub fn list(&self) -> Vec<(String, String, bool)> {
         self.builtins
             .iter()

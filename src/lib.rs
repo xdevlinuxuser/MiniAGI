@@ -25,6 +25,7 @@ pub mod skill_hub;
 pub mod skills;
 pub mod tools;
 pub mod triggers;
+pub mod tui;
 pub mod ui;
 pub mod update;
 pub mod utils;

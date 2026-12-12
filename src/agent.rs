@@ -9,8 +9,8 @@ use std::time::Duration;
 use crate::app::App;
 use crate::interrupt;
 use crate::learning;
-use crate::llm::LlmResponse;
-use crate::prompt::build_system_prompt;
+use crate::llm::{is_token_limit_error, LlmResponse};
+use crate::prompt::{build_compact_system_prompt, build_system_prompt};
 use crate::session::{Message, Session, Todo, ToolCall, Usage};
 use crate::tools::{ToolContext, ToolResult};
 use crate::utils::{json_preview, truncate};
@@ -147,6 +147,7 @@ impl Agent {
         let mut had_tool_calls = false;
         let mut failure_streak = 0u32;
         let mut last_failure: Option<String> = None;
+        let mut compact_mode = false;
 
         for step in 1..=self.max_steps {
             self.check_cancel()?;
@@ -154,20 +155,67 @@ impl Agent {
             self.compact();
             // Re-read schemas each step so a tool created earlier in this run
             // (including by a subagent sharing the registry) is callable now.
-            let schemas = self.app.tools.schemas();
-            let system = build_system_prompt(
-                &self.app,
-                &self.session.messages,
-                &self.session.meta.context_summary,
-                self.depth,
-            );
-            let response = match complete_cancellable(
+            let (system, schemas) = if compact_mode {
+                (
+                    build_compact_system_prompt(
+                        &self.app,
+                        &self.session.messages,
+                        &self.session.meta.context_summary,
+                        self.depth,
+                    ),
+                    self.app.tools.compact_schemas(),
+                )
+            } else {
+                (
+                    build_system_prompt(
+                        &self.app,
+                        &self.session.messages,
+                        &self.session.meta.context_summary,
+                        self.depth,
+                    ),
+                    self.app.tools.schemas(),
+                )
+            };
+            let max_tokens = Some(self.app.config.max_tokens.max(256));
+            let mut response = complete_cancellable(
                 &self.app,
                 &system,
                 &self.session.messages,
                 &schemas,
-                Some(self.app.config.max_tokens.max(256)),
-            ) {
+                max_tokens,
+            );
+            if let Err(error) = &response {
+                let message = format!("{error:#}");
+                if !compact_mode && is_token_limit_error(&message) {
+                    // Free-tier providers often cap the whole request well
+                    // below the model's real context. Retrying with a small
+                    // prompt and the core toolset usually fits, and staying
+                    // compact for the rest of the run avoids the same wall.
+                    let (before, after) = self.compact_now();
+                    self.emit(Event::Warning(format!(
+                        "provider token limit hit; retrying in compact mode (context {before} -> {after} messages)"
+                    )));
+                    let compact_system = build_compact_system_prompt(
+                        &self.app,
+                        &self.session.messages,
+                        &self.session.meta.context_summary,
+                        self.depth,
+                    );
+                    let compact_schemas = self.app.tools.compact_schemas();
+                    let compact_max = Some(self.app.config.max_tokens.clamp(256, 1024));
+                    response = complete_cancellable(
+                        &self.app,
+                        &compact_system,
+                        &self.session.messages,
+                        &compact_schemas,
+                        compact_max,
+                    );
+                    if response.is_ok() {
+                        compact_mode = true;
+                    }
+                }
+            }
+            let response = match response {
                 Ok(response) => response,
                 Err(error) => {
                     self.check_cancel()?;

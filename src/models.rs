@@ -433,3 +433,49 @@ pub fn describe_sync(def: &ProviderDef, models: &[String]) -> String {
             .join(", ")
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_non_chat_models_but_keeps_chat_models() {
+        let models = vec![
+            "openai/gpt-oss-20b".to_string(),
+            "whisper-large-v3".to_string(),
+            "prompt-guard-2-86m".to_string(),
+            "text-embedding-3-small".to_string(),
+            "playai-tts".to_string(),
+            "llama-3.1-8b-instant".to_string(),
+        ];
+        let kept = filter_chat(&models);
+        assert_eq!(
+            kept,
+            vec![
+                "openai/gpt-oss-20b".to_string(),
+                "llama-3.1-8b-instant".to_string()
+            ]
+        );
+        assert!(is_chat_model("qwen/qwen3.8-27b"));
+        assert!(!is_chat_model("whisper-large-v3-turbo"));
+    }
+
+    #[test]
+    fn filtering_never_returns_an_empty_picker() {
+        let models = vec!["whisper-1".to_string(), "tts-1".to_string()];
+        assert_eq!(filter_chat(&models), models);
+    }
+
+    #[test]
+    fn preferred_skips_unavailable_defaults() {
+        let def = crate::providers::find("groq").expect("groq provider");
+        let models = vec![
+            "some-unlisted-model".to_string(),
+            "llama-3.1-8b-instant".to_string(),
+        ];
+        assert_eq!(
+            preferred(&models, def),
+            Some("llama-3.1-8b-instant".to_string())
+        );
+    }
+}

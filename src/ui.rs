@@ -448,7 +448,7 @@ impl UI {
                     1 => self.bold(&format!("# {content}")),
                     2 => self.bold(&format!("## {content}")),
                     3 => self.bold(&format!("### {content}")),
-                    _ => self.bold(&format!("{content}")),
+                    _ => self.bold(content),
                 };
                 out = label;
             } else if let Some(rest) = trimmed.strip_prefix('>') {
@@ -533,7 +533,10 @@ mod tests {
     use super::UI;
 
     fn ui() -> UI {
-        UI { color: true, verbose: false }
+        UI {
+            color: true,
+            verbose: false,
+        }
     }
 
     #[test]
