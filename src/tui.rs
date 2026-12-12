@@ -689,7 +689,7 @@ impl Dashboard {
     }
 }
 
-fn one_line(text: &str, max_chars: usize) -> String {
+pub(crate) fn one_line(text: &str, max_chars: usize) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = collapsed.chars().take(max_chars).collect();
     if collapsed.chars().count() > max_chars {
@@ -698,7 +698,7 @@ fn one_line(text: &str, max_chars: usize) -> String {
     out
 }
 
-fn visible_width(text: &str) -> usize {
+pub(crate) fn visible_width(text: &str) -> usize {
     let mut width = 0;
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -720,7 +720,7 @@ fn visible_width(text: &str) -> usize {
     width
 }
 
-fn truncate_visible(text: &str, width: usize) -> String {
+pub(crate) fn truncate_visible(text: &str, width: usize) -> String {
     let mut out = String::new();
     let mut used = 0;
     let mut chars = text.chars().peekable();
@@ -752,7 +752,7 @@ fn truncate_visible(text: &str, width: usize) -> String {
     out
 }
 
-fn fit(text: &str, width: usize) -> String {
+pub(crate) fn fit(text: &str, width: usize) -> String {
     let width = width.max(1);
     let mut out = truncate_visible(text, width);
     let used = visible_width(&out);
@@ -763,7 +763,7 @@ fn fit(text: &str, width: usize) -> String {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Key {
+pub(crate) enum Key {
     Char(char),
     Up,
     Down,
@@ -774,12 +774,18 @@ enum Key {
     Esc,
     Enter,
     Backspace,
+    Delete,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Ctrl(char),
     CtrlC,
     Unknown,
 }
 
 #[cfg(unix)]
-fn draw_frame(lines: &[String]) -> io::Result<()> {
+pub(crate) fn draw_frame(lines: &[String]) -> io::Result<()> {
     let mut out = String::from("\x1b[H");
     for (index, line) in lines.iter().enumerate() {
         out.push_str(line);
@@ -794,7 +800,7 @@ fn draw_frame(lines: &[String]) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn draw_frame(lines: &[String]) -> io::Result<()> {
+pub(crate) fn draw_frame(lines: &[String]) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     for line in lines {
         writeln!(stdout, "{line}")?;
@@ -803,34 +809,111 @@ fn draw_frame(lines: &[String]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn read_key(timeout_ms: i32) -> io::Result<Option<Key>> {
+pub(crate) fn read_key(timeout_ms: i32) -> io::Result<Option<Key>> {
     let Some(first) = poll_read_byte(timeout_ms)? else {
         return Ok(None);
     };
     if first == 0x1b {
-        let second = poll_read_byte(20)?;
-        let third = if second.is_some() {
-            poll_read_byte(20)?
-        } else {
-            None
-        };
-        return Ok(Some(match (second, third) {
-            (Some(b'['), Some(b'A')) => Key::Up,
-            (Some(b'['), Some(b'B')) => Key::Down,
-            (Some(b'['), Some(b'C')) => Key::Right,
-            (Some(b'['), Some(b'D')) => Key::Left,
-            (Some(b'['), Some(b'Z')) => Key::BackTab,
-            _ => Key::Esc,
-        }));
+        return parse_escape();
     }
-    Ok(Some(match first {
-        3 => Key::CtrlC,
-        b'\t' => Key::Tab,
-        b'\r' | b'\n' => Key::Enter,
-        127 | 8 => Key::Backspace,
-        32..=126 => Key::Char(first as char),
+    decode_first_byte(first).map(Some)
+}
+
+#[cfg(unix)]
+fn parse_escape() -> io::Result<Option<Key>> {
+    let Some(second) = poll_read_byte(20)? else {
+        return Ok(Some(Key::Esc));
+    };
+    match second {
+        b'[' => {
+            let mut sequence = Vec::new();
+            while sequence.len() < 12 {
+                let Some(byte) = poll_read_byte(20)? else {
+                    break;
+                };
+                sequence.push(byte);
+                if byte.is_ascii_alphabetic() || byte == b'~' {
+                    break;
+                }
+            }
+            Ok(Some(parse_csi(&sequence)))
+        }
+        b'O' => {
+            let Some(third) = poll_read_byte(20)? else {
+                return Ok(Some(Key::Esc));
+            };
+            Ok(Some(match third {
+                b'A' => Key::Up,
+                b'B' => Key::Down,
+                b'C' => Key::Right,
+                b'D' => Key::Left,
+                b'H' => Key::Home,
+                b'F' => Key::End,
+                _ => Key::Unknown,
+            }))
+        }
+        _ => Ok(Some(Key::Esc)),
+    }
+}
+
+#[cfg(unix)]
+fn parse_csi(sequence: &[u8]) -> Key {
+    match sequence.last().copied() {
+        Some(b'A') => Key::Up,
+        Some(b'B') => Key::Down,
+        Some(b'C') => Key::Right,
+        Some(b'D') => Key::Left,
+        Some(b'H') => Key::Home,
+        Some(b'F') => Key::End,
+        Some(b'Z') => Key::BackTab,
+        Some(b'~') => match &sequence[..sequence.len().saturating_sub(1)] {
+            b"1" | b"7" => Key::Home,
+            b"4" | b"8" => Key::End,
+            b"3" => Key::Delete,
+            b"5" => Key::PageUp,
+            b"6" => Key::PageDown,
+            _ => Key::Unknown,
+        },
         _ => Key::Unknown,
-    }))
+    }
+}
+
+#[cfg(unix)]
+fn decode_first_byte(first: u8) -> io::Result<Key> {
+    match first {
+        3 => Ok(Key::CtrlC),
+        b'\t' => Ok(Key::Tab),
+        b'\r' | b'\n' => Ok(Key::Enter),
+        127 | 8 => Ok(Key::Backspace),
+        1..=26 => {
+            let letter = (b'a' + first - 1) as char;
+            Ok(Key::Ctrl(letter))
+        }
+        32..=126 => Ok(Key::Char(first as char)),
+        0 => Ok(Key::Unknown),
+        _ => {
+            let expected = utf8_len(first);
+            let mut bytes = vec![first];
+            for _ in 1..expected {
+                let Some(byte) = poll_read_byte(20)? else {
+                    break;
+                };
+                bytes.push(byte);
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            Ok(Key::Char(text.chars().next().unwrap_or('\u{fffd}')))
+        }
+    }
+}
+
+fn utf8_len(first: u8) -> usize {
+    match first {
+        0x00..=0x7f => 1,
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf7 => 4,
+        _ => 1,
+    }
 }
 
 #[cfg(not(unix))]
@@ -880,7 +963,7 @@ fn poll_read_byte(timeout_ms: i32) -> io::Result<Option<u8>> {
 }
 
 #[cfg(unix)]
-fn terminal_size() -> (usize, usize) {
+pub(crate) fn terminal_size() -> (usize, usize) {
     let mut size: libc::winsize = unsafe { std::mem::zeroed() };
     let result = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
     if result == 0 && size.ws_col > 0 && size.ws_row > 0 {
@@ -891,7 +974,7 @@ fn terminal_size() -> (usize, usize) {
 }
 
 #[cfg(not(unix))]
-fn terminal_size() -> (usize, usize) {
+pub(crate) fn terminal_size() -> (usize, usize) {
     let width = std::env::var("COLUMNS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -904,13 +987,13 @@ fn terminal_size() -> (usize, usize) {
 }
 
 #[cfg(unix)]
-struct RawTerminal {
+pub(crate) struct RawTerminal {
     original: libc::termios,
 }
 
 #[cfg(unix)]
 impl RawTerminal {
-    fn enter() -> io::Result<Self> {
+    pub(crate) fn enter() -> io::Result<Self> {
         let mut original: libc::termios = unsafe { std::mem::zeroed() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());

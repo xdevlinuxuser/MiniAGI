@@ -1,7 +1,8 @@
 [package]
 name = "miniagi"
-version = "4.0.0"
+version = "4.1.0"
 edition = "2021"
+rust-version = "1.75"
 authors = ["XDev (formerly known as Nivein Amarakoon)"]
 description = "MiniAGI by XDev (formerly known as Nivein Amarakoon): a minimal, self-improving personal AI agent with full access to your computer."
 license = "MIT"

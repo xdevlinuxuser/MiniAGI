@@ -7,11 +7,12 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::agent::Agent;
 use crate::app::App;
 use crate::capabilities;
+use crate::chat_tui::{self, ChatView, EntryKind, Painter};
 use crate::config::{ensure_home, resolve_home, Config};
 use crate::connectors::{self, Connector, ConnectorKind, ConnectorStore};
 use crate::evaluate;
@@ -32,6 +33,7 @@ use crate::skill_hub;
 use crate::skills::SkillStore;
 use crate::tools::ToolRegistry;
 use crate::triggers::TriggerQueue;
+use crate::tui::Key;
 use crate::ui::UI;
 use crate::update;
 use crate::utils::{expand_tilde, now_iso, read_text, resolve_path, slugify, truncate};
@@ -525,7 +527,9 @@ enum ConfigAction {
     Set { key: String, value: String },
 }
 
-#[derive(Clone, Debug)]
+type TuiConfirm = Arc<dyn Fn(&str, &Value, bool) -> ConfirmOutcome + Send + Sync>;
+
+#[derive(Clone)]
 struct Options {
     home: PathBuf,
     cwd: PathBuf,
@@ -537,6 +541,9 @@ struct Options {
     no_reflect: bool,
     yes: bool,
     verbose: bool,
+    /// When set, permission prompts are drawn by the full-screen chat instead
+    /// of reading a line from stdin.
+    tui_confirm: Option<TuiConfirm>,
 }
 
 impl Options {
@@ -563,6 +570,7 @@ impl Options {
             no_reflect: cli.no_reflect,
             yes: cli.yes,
             verbose: cli.verbose,
+            tui_confirm: None,
         })
     }
 }
@@ -696,6 +704,10 @@ fn build_app_with(
     let confirm: Option<ConfirmFn> = if mode == "ask" {
         if options.yes {
             Some(Box::new(|_, _, _| ConfirmOutcome::Allow))
+        } else if let Some(handler) = options.tui_confirm.clone() {
+            Some(Box::new(
+                move |tool: &str, args: &Value, dangerous: bool| handler(tool, args, dangerous),
+            ))
         } else {
             let ui = ui.clone();
             Some(Box::new(
@@ -775,10 +787,41 @@ fn input_history_path(home: &Path) -> PathBuf {
     home.join("input_history.txt")
 }
 
+fn chat_history_path(home: &Path) -> PathBuf {
+    home.join("chat_history.txt")
+}
+
 fn chat_editor(home: &Path) -> Option<rustyline::DefaultEditor> {
     let mut editor = rustyline::DefaultEditor::new().ok()?;
     let _ = editor.load_history(&input_history_path(home));
     Some(editor)
+}
+
+fn load_chat_history(home: &Path) -> Vec<String> {
+    std::fs::read_to_string(chat_history_path(home))
+        .map(|text| {
+            text.lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_chat_history(home: &Path, history: &[String]) {
+    if history.is_empty() {
+        return;
+    }
+    let start = history.len().saturating_sub(500);
+    let mut text = String::new();
+    for line in &history[start..] {
+        if line.contains('\n') {
+            continue;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    let _ = crate::utils::atomic_write(&chat_history_path(home), &text);
 }
 
 fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&str>) -> Result<()> {
@@ -787,21 +830,280 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
         let mut config = Config::load(&options.home);
         onboarding::interactive(&options.home, &mut config, &ui)?;
     }
-    let mut app = build_app(options, &ui)?;
-    let session = if let Some(id) = session_id {
-        app.sessions.load(id)?
+    if crate::utils::is_tty_stdin() && crate::utils::is_tty_stdout() {
+        match cmd_chat_tui(options, continue_session, session_id, &ui) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    cmd_chat_lines(options, continue_session, session_id, &ui)
+}
+
+fn chat_session(
+    app: &Arc<App>,
+    continue_session: bool,
+    session_id: Option<&str>,
+) -> Result<Session> {
+    if let Some(id) = session_id {
+        Ok(app.sessions.load(id)?)
     } else if continue_session {
-        app.sessions.latest().unwrap_or(app.sessions.create(
+        Ok(app.sessions.latest().unwrap_or(app.sessions.create(
             "chat",
             &app.provider_label(),
             &app.model(),
-        )?)
+        )?))
     } else {
-        app.sessions
-            .create("chat", &app.provider_label(), &app.model())?
+        Ok(app
+            .sessions
+            .create("chat", &app.provider_label(), &app.model())?)
+    }
+}
+
+fn apply_chat_meta(view: &mut ChatView, app: &App, agent: &Agent) {
+    view.update_meta(
+        &app.provider_label(),
+        &app.model(),
+        &app.permission_mode(),
+        &agent.session().id,
+        &agent.session().meta.title,
+        agent.session().meta.usage.total_tokens,
+    );
+}
+
+fn chat_intro(app: &App, session: &Session) -> String {
+    format!(
+        "MiniAGI {} · by {}\nprovider: {}\nmodel: {}\nmode: {}\nhome: {}\ncwd: {}\nsession: {} · {}\n\nAsk a question, give it a task, or type /help for commands.\nCtrl+G shows keys · Ctrl+C cancels · Ctrl+C twice quits.",
+        env!("CARGO_PKG_VERSION"),
+        crate::config::AUTHOR,
+        app.provider_label(),
+        app.model(),
+        app.permission_mode(),
+        app.home.display(),
+        app.cwd().display(),
+        session.id,
+        session.meta.title,
+    )
+}
+
+fn fill_chat_view(view: &Arc<Mutex<ChatView>>, app: &App, agent: &Agent) {
+    let mut guard = view.lock().unwrap();
+    guard.clear_entries();
+    guard.push_intro(&chat_intro(app, agent.session()));
+    guard.load_messages(agent.messages());
+    apply_chat_meta(&mut guard, app, agent);
+}
+
+fn attach_tui_handler(agent: &mut Agent, painter: &Painter) {
+    let painter = painter.clone();
+    agent.set_event_handler(Box::new(move |event| painter.handle_event(event)));
+}
+
+fn spawn_agent_tui(app: Arc<App>, session: Session, painter: &Painter, reflect: bool) -> Agent {
+    let todos = Arc::new(Mutex::new(session.meta.todos.clone()));
+    let mut agent = Agent::new(app, session, todos, 0, reflect);
+    attach_tui_handler(&mut agent, painter);
+    agent
+}
+
+fn save_transcript_quiet(view: &Arc<Mutex<ChatView>>, app: &App, agent: &mut Agent) {
+    if let Err(error) = history::sync(&app.home, agent.session_mut()) {
+        view.lock().unwrap().push(
+            EntryKind::Warning,
+            &format!("could not save chat transcript: {error}"),
+        );
+    }
+}
+
+fn cmd_chat_tui(
+    options: &mut Options,
+    continue_session: bool,
+    session_id: Option<&str>,
+    ui: &UI,
+) -> Result<bool> {
+    let terminal = match chat_tui::ChatTerminal::enter() {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            ui.warn(&format!(
+                "full-screen chat unavailable ({error}); using the line interface"
+            ));
+            return Ok(false);
+        }
     };
+    crate::interrupt::activate();
+    let home = options.home.clone();
+    let mut initial = ChatView::new(&options.cwd, env!("CARGO_PKG_VERSION"), ui.clone());
+    initial.set_history(load_chat_history(&home));
+    let view = Arc::new(Mutex::new(initial));
+    let painter = Painter::new(view.clone());
+    let input = terminal.handle();
+
+    options.tui_confirm = Some(Arc::new({
+        let painter = painter.clone();
+        let input = input.clone();
+        move |tool: &str, args: &Value, dangerous: bool| {
+            let description = describe_call(tool, args, 600);
+            {
+                let mut guard = painter.view().lock().unwrap();
+                guard.show_confirm(tool, &description, dangerous);
+                guard.set_busy(true, "waiting for permission");
+            }
+            painter.redraw();
+            input.begin_confirm();
+            let outcome = input.wait_confirm();
+            input.end_confirm();
+            {
+                let mut guard = painter.view().lock().unwrap();
+                guard.hide_confirm();
+                guard.set_busy(true, "working");
+            }
+            painter.redraw();
+            outcome
+        }
+    }));
+
+    let result = (|| -> Result<bool> {
+        let mut app = build_app(options, ui)?;
+        let session = chat_session(&app, continue_session, session_id)?;
+        let mut untitled = session.meta.title == "chat";
+        let mut agent = spawn_agent_tui(app.clone(), session, &painter, !options.no_reflect);
+        fill_chat_view(&view, &app, &agent);
+        painter.start_spinner();
+        painter.redraw();
+
+        let mut last_interrupt: Option<Instant> = None;
+        loop {
+            let Some(key) = terminal.input().recv_timeout(Duration::from_millis(180)) else {
+                continue;
+            };
+            if key == Key::CtrlC {
+                if last_interrupt
+                    .map(|at| at.elapsed() < Duration::from_secs(2))
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+                last_interrupt = Some(Instant::now());
+                view.lock().unwrap().push(
+                    EntryKind::Info,
+                    "Press Ctrl+C again to exit, or type /quit.",
+                );
+                painter.redraw();
+                continue;
+            }
+            last_interrupt = None;
+            let action = view.lock().unwrap().handle_key(key);
+            if action != chat_tui::ChatAction::Submit {
+                painter.redraw();
+                continue;
+            }
+            let text = view.lock().unwrap().take_input();
+            if text.is_empty() {
+                painter.redraw();
+                continue;
+            }
+            view.lock().unwrap().push(EntryKind::User, &text);
+            painter.redraw();
+
+            if text.starts_with('/') {
+                if matches!(text.as_str(), "/quit" | "/exit" | "/q") {
+                    break;
+                }
+                let before_id = agent.session().id.clone();
+                let before_len = agent.session().messages.len();
+                let sink = Arc::new(Mutex::new(String::new()));
+                let slash_ui = ui.with_sink(sink.clone());
+                view.lock().unwrap().set_busy(true, "working");
+                input.set_busy(true);
+                crate::interrupt::begin();
+                let handled = handle_slash(&text, options, &mut app, &mut agent, &slash_ui);
+                crate::interrupt::end();
+                input.set_busy(false);
+                attach_tui_handler(&mut agent, &painter);
+                let captured = sink.lock().unwrap().clone();
+                let command = text.split_whitespace().next().unwrap_or("");
+                let clear = matches!(command, "/clear" | "/cls");
+                let reload = matches!(command, "/new" | "/resume" | "/undo" | "/compact")
+                    || agent.session().id != before_id;
+                if clear || reload {
+                    fill_chat_view(&view, &app, &agent);
+                    view.lock().unwrap().set_busy(false, "");
+                } else {
+                    let mut guard = view.lock().unwrap();
+                    guard.set_busy(false, "");
+                    if !captured.trim().is_empty() {
+                        guard.push(EntryKind::Output, captured.trim_end());
+                    }
+                    if agent.session().messages.len() < before_len {
+                        guard.push(
+                            EntryKind::Info,
+                            "session history changed; the scrollback may be out of date",
+                        );
+                    }
+                    apply_chat_meta(&mut guard, &app, &agent);
+                }
+                match handled {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(error) => {
+                        view.lock()
+                            .unwrap()
+                            .push(EntryKind::Error, &format!("{error:#}"));
+                    }
+                }
+                painter.redraw();
+                continue;
+            }
+
+            if untitled {
+                agent.session_mut().meta.title = text.chars().take(60).collect();
+                let _ = agent.session_mut().save_meta();
+                untitled = false;
+            }
+            view.lock().unwrap().set_busy(true, "thinking");
+            input.set_busy(true);
+            crate::interrupt::begin();
+            let outcome = agent.run(&text);
+            let cancelled = crate::interrupt::cancelled();
+            crate::interrupt::end();
+            input.set_busy(false);
+            {
+                let mut guard = view.lock().unwrap();
+                guard.set_busy(false, "");
+                match &outcome {
+                    Ok(_) => {}
+                    Err(_) if cancelled => guard.push(EntryKind::Info, "cancelled"),
+                    Err(error) => guard.push(EntryKind::Error, &format!("{error:#}")),
+                }
+                apply_chat_meta(&mut guard, &app, &agent);
+            }
+            save_transcript_quiet(&view, &app, &mut agent);
+            painter.redraw();
+        }
+
+        painter.shutdown();
+        save_transcript_quiet(&view, &app, &mut agent);
+        let history = view.lock().unwrap().history().to_vec();
+        save_chat_history(&home, &history);
+        Ok(true)
+    })();
+
+    painter.shutdown();
+    drop(terminal);
+    options.tui_confirm = None;
+    result
+}
+
+fn cmd_chat_lines(
+    options: &mut Options,
+    continue_session: bool,
+    session_id: Option<&str>,
+    ui: &UI,
+) -> Result<()> {
+    let mut app = build_app(options, ui)?;
+    let session = chat_session(&app, continue_session, session_id)?;
     let mut untitled = session.meta.title == "chat";
-    let mut agent = spawn_agent(app.clone(), session, &ui, !options.no_reflect);
+    let mut agent = spawn_agent(app.clone(), session, ui, !options.no_reflect);
     ui.banner(
         &app.permission_mode(),
         &app.home.display().to_string(),
@@ -853,7 +1155,7 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
             let _ = editor.add_history_entry(input.as_str());
         }
         if input.starts_with('/') {
-            match handle_slash(&input, options, &mut app, &mut agent, &ui) {
+            match handle_slash(&input, options, &mut app, &mut agent, ui) {
                 Ok(true) => {
                     untitled = agent.session().meta.title == "chat";
                     continue;
@@ -876,15 +1178,15 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
         crate::interrupt::end();
         match result {
             Ok(_) => {
-                save_transcript(&app.home, agent.session_mut(), &ui);
+                save_transcript(&app.home, agent.session_mut(), ui);
                 println!()
             }
             Err(_) if cancelled => {
-                save_transcript(&app.home, agent.session_mut(), &ui);
+                save_transcript(&app.home, agent.session_mut(), ui);
                 ui.info("cancelled");
             }
             Err(error) => {
-                save_transcript(&app.home, agent.session_mut(), &ui);
+                save_transcript(&app.home, agent.session_mut(), ui);
                 ui.error(&format!("{error:#}"))
             }
         }
@@ -892,7 +1194,7 @@ fn cmd_chat(options: &mut Options, continue_session: bool, session_id: Option<&s
     if let Some(mut editor) = editor.take() {
         let _ = editor.save_history(&input_history_path(&app.home));
     }
-    save_transcript(&app.home, agent.session_mut(), &ui);
+    save_transcript(&app.home, agent.session_mut(), ui);
     Ok(())
 }
 
@@ -1043,13 +1345,13 @@ fn handle_slash(
                 ui.info("No saved sessions.");
             } else {
                 for meta in sessions {
-                    println!(
+                    ui.out(&format!(
                         "{}  {}  {}  ({})",
                         ui.cyan(&meta.id),
                         meta.title,
                         ui.dim(&meta.updated),
                         meta.provider
-                    );
+                    ));
                 }
             }
         }
@@ -1072,7 +1374,7 @@ fn handle_slash(
             if !session.meta.todos.is_empty() {
                 ui.info("todos:");
                 for (index, todo) in session.meta.todos.iter().enumerate() {
-                    println!("  {}. [{}] {}", index + 1, todo.status, todo.text);
+                    ui.out(&format!("  {}. [{}] {}", index + 1, todo.status, todo.text));
                 }
             }
         }
@@ -1116,8 +1418,8 @@ fn handle_slash(
             } else {
                 let start = replies.len().saturating_sub(count);
                 for reply in replies.drain(start..) {
-                    println!("{reply}");
-                    println!();
+                    ui.out(reply);
+                    ui.out("");
                 }
             }
         }
@@ -1130,11 +1432,11 @@ fn handle_slash(
                 for message in agent.messages() {
                     if message.content.to_ascii_lowercase().contains(&needle) {
                         matches += 1;
-                        println!(
+                        ui.out(&format!(
                             "{} {}",
                             ui.cyan(&message.role),
                             truncate(message.content.trim(), 400)
-                        );
+                        ));
                     }
                 }
                 if matches == 0 {
@@ -1192,7 +1494,7 @@ fn handle_slash(
                             ui.info("No saved chat transcripts.");
                         } else {
                             for entry in entries {
-                                println!("{}", history::describe(&entry));
+                                ui.out(&history::describe(&entry));
                             }
                         }
                     }
@@ -1200,7 +1502,7 @@ fn handle_slash(
                         let needle = chat_parts.collect::<Vec<_>>().join(" ");
                         match history::resolve(&app.home, &needle) {
                             Some(path) => match std::fs::read_to_string(&path) {
-                                Ok(text) => println!("{}", text),
+                                Ok(text) => ui.out(&text),
                                 Err(error) => ui.warn(&format!("{error}")),
                             },
                             None => ui.warn("no matching transcript found"),
@@ -1251,7 +1553,7 @@ fn handle_slash(
         }
         "/tools" => {
             for (name, description, mutating) in app.tools.list() {
-                println!(
+                ui.out(&format!(
                     "  {:<12} {}{}",
                     ui.cyan(&name),
                     description,
@@ -1260,17 +1562,17 @@ fn handle_slash(
                     } else {
                         String::new()
                     }
-                );
+                ));
             }
         }
         "/memory" => {
             if rest.is_empty() {
                 for entry in app.memory.recent(15) {
-                    println!("{}", MemoryStore::render_line(&entry));
+                    ui.out(&MemoryStore::render_line(&entry));
                 }
             } else {
                 for (entry, _) in app.memory.recall(rest, 10) {
-                    println!("{}", MemoryStore::render_line(&entry));
+                    ui.out(&MemoryStore::render_line(&entry));
                 }
             }
         }
@@ -1280,12 +1582,12 @@ fn handle_slash(
             } else {
                 match app.skills.get(rest) {
                     Some(skill) => {
-                        println!(
+                        ui.out(&format!(
                             "Skill: {}\nPath: {}\n\n{}",
                             skill.name,
                             skill.path.display(),
                             skill.body
-                        );
+                        ));
                     }
                     None => ui.warn(&format!("skill '{rest}' not found")),
                 }
@@ -1301,14 +1603,14 @@ fn handle_slash(
                     ui.out("No lessons recorded yet.");
                 }
                 for lesson in lessons.into_iter().take(20) {
-                    println!(
+                    ui.out(&format!(
                         "[{}] {:<17} imp {} seen {}  {}",
                         lesson.kind,
                         lesson.id,
                         lesson.importance,
                         lesson.seen,
                         truncate(&lesson.title, 100)
-                    );
+                    ));
                 }
             } else {
                 let found = app.lessons.search(rest, 8);
@@ -1316,11 +1618,14 @@ fn handle_slash(
                     ui.out(&format!("No lessons matching '{rest}'."));
                 }
                 for lesson in found {
-                    println!(
+                    ui.out(&format!(
                         "[{}] {} (importance {}, seen {})",
                         lesson.kind, lesson.title, lesson.importance, lesson.seen
-                    );
-                    println!("  {}", truncate(&lesson.body.replace('\n', " "), 240));
+                    ));
+                    ui.out(&format!(
+                        "  {}",
+                        truncate(&lesson.body.replace('\n', " "), 240)
+                    ));
                 }
             }
         }
@@ -1443,7 +1748,7 @@ fn handle_connectors_slash(rest: &str, app: &Arc<App>, ui: &UI) -> Result<()> {
             return Ok(());
         }
         for connector in connectors {
-            println!("- {}", connector.summary(&app.secrets));
+            ui.out(&format!("- {}", connector.summary(&app.secrets)));
         }
         return Ok(());
     }
@@ -1456,9 +1761,9 @@ fn handle_connectors_slash(rest: &str, app: &Arc<App>, ui: &UI) -> Result<()> {
     match action {
         "show" => match store.get(name)? {
             Some(connector) => {
-                println!("{}", connector.summary(&app.secrets));
-                println!();
-                println!("{}", serde_json::to_string_pretty(&connector)?);
+                ui.out(&connector.summary(&app.secrets));
+                ui.out("");
+                ui.out(&serde_json::to_string_pretty(&connector)?);
             }
             None => ui.warn(&format!("connector '{name}' not found")),
         },
@@ -1501,7 +1806,7 @@ fn handle_connectors_slash(rest: &str, app: &Arc<App>, ui: &UI) -> Result<()> {
             match store.get(name)? {
                 Some(connector) => {
                     match connectors::inbox(&connector, &app.secrets, limit, timeout) {
-                        Ok(result) => println!("{result}"),
+                        Ok(result) => ui.out(&result),
                         Err(error) => ui.warn(&format!("{error:#}")),
                     }
                 }
@@ -1737,22 +2042,30 @@ fn show_models(
         None => "built-in fallback".to_string(),
     };
 
-    println!("{}", ui.bold(&format!("{} · {}", def.label, def.id)));
-    println!("  {:<10} {}", ui.dim("transport"), def.transport.label());
-    println!("  {:<10} {}", ui.dim("auth"), def.auth.label());
-    println!("  {:<10} {}", ui.dim("env"), def.env_label());
-    println!("  {:<10} {}", ui.dim("base URL"), base);
-    println!("  {:<10} {}", ui.dim("aliases"), aliases);
+    ui.out(&ui.bold(&format!("{} · {}", def.label, def.id)));
+    ui.out(&format!(
+        "  {:<10} {}",
+        ui.dim("transport"),
+        def.transport.label()
+    ));
+    ui.out(&format!("  {:<10} {}", ui.dim("auth"), def.auth.label()));
+    ui.out(&format!("  {:<10} {}", ui.dim("env"), def.env_label()));
+    ui.out(&format!("  {:<10} {}", ui.dim("base URL"), base));
+    ui.out(&format!("  {:<10} {}", ui.dim("aliases"), aliases));
     if !def.default_model.is_empty() {
-        println!("  {:<10} {}", ui.dim("default"), def.default_model);
+        ui.out(&format!(
+            "  {:<10} {}",
+            ui.dim("default"),
+            def.default_model
+        ));
     }
     if let Some(model) = current_model {
-        println!("  {:<10} {}", ui.dim("current"), model);
+        ui.out(&format!("  {:<10} {}", ui.dim("current"), model));
     }
-    println!("  {:<10} {}", ui.dim("source"), source);
-    println!("  {:<10} {}", ui.dim("models"), list.len());
+    ui.out(&format!("  {:<10} {}", ui.dim("source"), source));
+    ui.out(&format!("  {:<10} {}", ui.dim("models"), list.len()));
     if !def.note.is_empty() {
-        println!("  {:<10} {}", ui.dim("note"), def.note);
+        ui.out(&format!("  {:<10} {}", ui.dim("note"), def.note));
     }
 
     if list.is_empty() {
@@ -1760,7 +2073,7 @@ fn show_models(
         return Ok(());
     }
 
-    println!();
+    ui.out("");
     for model in &list {
         let is_current = current_model
             .map(|current| current == model)
@@ -1779,11 +2092,11 @@ fn show_models(
             (false, true) => ui.dim("  (default)"),
             _ => String::new(),
         };
-        println!("  {marker} {model}{note}");
+        ui.out(&format!("  {marker} {model}{note}"));
     }
 
     if cached.is_none() {
-        println!();
+        ui.out("");
         ui.info("run `/models sync` (or `miniagi models sync`) to fetch the live list");
     }
     Ok(())

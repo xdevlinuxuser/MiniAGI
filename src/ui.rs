@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::sync::{Arc, Mutex};
 
 use crate::agent::Event;
 use crate::config::AUTHOR;
@@ -9,6 +10,7 @@ use regex::Regex;
 pub struct UI {
     color: bool,
     pub verbose: bool,
+    sink: Option<Arc<Mutex<String>>>,
 }
 
 /// Usage, one-line summary, and expanded help for every slash command.
@@ -205,7 +207,41 @@ fn canonical_command(name: &str) -> &str {
 impl UI {
     pub fn new(verbose: bool) -> Self {
         let color = crate::utils::is_tty_stdout() && std::env::var_os("NO_COLOR").is_none();
-        Self { color, verbose }
+        Self {
+            color,
+            verbose,
+            sink: None,
+        }
+    }
+
+    /// Return a copy of this UI whose output is collected in memory instead of
+    /// being written to the terminal. The full-screen chat uses this to show
+    /// slash-command output inside its transcript.
+    pub fn with_sink(&self, sink: Arc<Mutex<String>>) -> Self {
+        let mut ui = self.clone();
+        ui.sink = Some(sink);
+        ui
+    }
+
+    fn emit_line(&self, text: &str, err: bool) {
+        if let Some(sink) = &self.sink {
+            let mut buffer = sink.lock().unwrap();
+            buffer.push_str(text);
+            buffer.push('\n');
+        } else if err {
+            eprintln!("{text}");
+        } else {
+            println!("{text}");
+        }
+    }
+
+    fn emit_inline(&self, text: &str) {
+        if let Some(sink) = &self.sink {
+            sink.lock().unwrap().push_str(text);
+        } else {
+            print!("{text}");
+            let _ = io::stdout().flush();
+        }
     }
 
     fn paint(&self, code: &str, text: &str) -> String {
@@ -241,28 +277,27 @@ impl UI {
     }
 
     pub fn out(&self, text: &str) {
-        println!("{text}");
+        self.emit_line(text, false);
     }
 
     pub fn info(&self, text: &str) {
-        println!("{} {}", self.dim("·"), text);
+        self.emit_line(&format!("{} {}", self.dim("·"), text), false);
     }
 
     pub fn success(&self, text: &str) {
-        println!("{} {}", self.green("✓"), text);
+        self.emit_line(&format!("{} {}", self.green("✓"), text), false);
     }
 
     pub fn warn(&self, text: &str) {
-        eprintln!("{} {}", self.yellow("!"), text);
+        self.emit_line(&format!("{} {}", self.yellow("!"), text), true);
     }
 
     pub fn error(&self, text: &str) {
-        eprintln!("{} {}", self.red("✗"), text);
+        self.emit_line(&format!("{} {}", self.red("✗"), text), true);
     }
 
     pub fn prompt(&self, text: &str) {
-        print!("{}", self.cyan(text));
-        let _ = io::stdout().flush();
+        self.emit_inline(&self.cyan(text));
     }
 
     /// Prompt string for line editors: ANSI escapes are wrapped in `\x01` and
@@ -277,30 +312,35 @@ impl UI {
     }
 
     pub fn raw_prompt(&self, text: &str) {
-        print!("{text}");
-        let _ = io::stdout().flush();
+        self.emit_inline(text);
     }
 
     pub fn banner(&self, mode: &str, home: &str, cwd: &str, version: &str) {
-        println!("{}", self.bold(&format!("MiniAGI {version}")));
-        println!("{}", self.dim(&format!("by {AUTHOR}")));
-        println!(
-            "{}",
-            self.dim("a small self-improving agent with full access to this computer")
+        self.emit_line(&self.bold(&format!("MiniAGI {version}")), false);
+        self.emit_line(&self.dim(&format!("by {AUTHOR}")), false);
+        self.emit_line(
+            &self.dim("a small self-improving agent with full access to this computer"),
+            false,
         );
-        println!(
-            "{} {} {} {}",
-            self.dim("mode:"),
-            mode,
-            self.dim("home:"),
-            home
+        self.emit_line(
+            &format!(
+                "{} {} {} {}",
+                self.dim("mode:"),
+                mode,
+                self.dim("home:"),
+                home
+            ),
+            false,
         );
-        println!("{} {}", self.dim("cwd:"), cwd);
-        println!("{}", self.dim("type /help for commands, /quit to exit"));
-        println!();
+        self.emit_line(&format!("{} {}", self.dim("cwd:"), cwd), false);
+        self.emit_line(&self.dim("type /help for commands, /quit to exit"), false);
+        self.emit_line("", false);
     }
 
     pub fn clear(&self) {
+        if self.sink.is_some() {
+            return;
+        }
         if crate::utils::is_tty_stdout() {
             print!("\x1b[2J\x1b[3J\x1b[H");
             let _ = io::stdout().flush();
@@ -308,16 +348,16 @@ impl UI {
     }
 
     pub fn help(&self) {
-        println!("{}", self.bold("Commands"));
+        self.emit_line(&self.bold("Commands"), false);
         for (usage, summary, _) in COMMANDS {
-            println!("  {:<32} {}", self.cyan(usage), summary);
+            self.emit_line(&format!("  {:<32} {}", self.cyan(usage), summary), false);
         }
-        println!();
-        println!(
-            "{}",
-            self.dim(
-                "type /help <command> for details · ↑/↓ recalls earlier input · Ctrl+C cancels a response · twice when idle exits"
-            )
+        self.emit_line("", false);
+        self.emit_line(
+            &self.dim(
+                "type /help <command> for details · ↑/↓ recalls earlier input · Ctrl+C cancels a response · twice when idle exits",
+            ),
+            false,
         );
     }
 
@@ -338,12 +378,12 @@ impl UI {
                 .trim_start_matches('/');
             if first == name || usage.trim_start_matches('/') == name {
                 if found {
-                    println!();
+                    self.emit_line("", false);
                 }
                 found = true;
-                println!("{}", self.bold(usage));
-                println!("  {summary}");
-                println!("  {}", self.dim(detail));
+                self.emit_line(&self.bold(usage), false);
+                self.emit_line(&format!("  {summary}"), false);
+                self.emit_line(&format!("  {}", self.dim(detail)), false);
             }
         }
         if !found {
@@ -355,16 +395,20 @@ impl UI {
         match event {
             Event::Assistant(text) => {
                 if !text.trim().is_empty() {
-                    println!("{}", self.render(text).trim_end());
+                    let rendered = self.render(text);
+                    self.emit_line(rendered.trim_end(), false);
                 }
             }
             Event::ToolStart { name, args } => {
                 if self.verbose {
-                    println!(
-                        "{} {} {}",
-                        self.dim("→"),
-                        self.cyan(name),
-                        self.dim(&truncate(args, 160))
+                    self.emit_line(
+                        &format!(
+                            "{} {} {}",
+                            self.dim("→"),
+                            self.cyan(name),
+                            self.dim(&truncate(args, 160))
+                        ),
+                        false,
                     );
                 }
             }
@@ -372,35 +416,36 @@ impl UI {
                 if self.verbose {
                     let first = output.lines().next().unwrap_or("");
                     let first = truncate(first, 220);
-                    if *ok {
-                        println!("  {} {} {}", self.green("✓"), name, self.dim(&first));
+                    let line = if *ok {
+                        format!("  {} {} {}", self.green("✓"), name, self.dim(&first))
                     } else {
-                        println!("  {} {} {}", self.red("✗"), name, self.dim(&first));
-                    }
+                        format!("  {} {} {}", self.red("✗"), name, self.dim(&first))
+                    };
+                    self.emit_line(&line, false);
                 }
             }
             Event::Usage(usage) => {
                 if self.verbose {
-                    println!(
-                        "{}",
-                        self.dim(&format!(
+                    self.emit_line(
+                        &self.dim(&format!(
                             "  tokens: prompt {} · completion {} · total {}",
                             usage.prompt_tokens, usage.completion_tokens, usage.total_tokens
-                        ))
+                        )),
+                        false,
                     );
                 }
             }
             Event::Step(step) => {
                 if self.verbose && *step > 1 {
-                    println!("{}", self.dim(&format!("  step {step}")));
+                    self.emit_line(&self.dim(&format!("  step {step}")), false);
                 }
             }
             Event::Warning(text) => {
-                println!("{} {}", self.yellow("!"), text);
+                self.emit_line(&format!("{} {}", self.yellow("!"), text), false);
             }
             Event::Reflection(text) => {
                 if self.verbose {
-                    println!("{} {}", self.cyan("[learn]"), text);
+                    self.emit_line(&format!("{} {}", self.cyan("[learn]"), text), false);
                 }
             }
         }
@@ -536,6 +581,7 @@ mod tests {
         UI {
             color: true,
             verbose: false,
+            sink: None,
         }
     }
 

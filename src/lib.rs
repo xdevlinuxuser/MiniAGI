@@ -2,6 +2,7 @@ pub mod agent;
 pub mod app;
 pub mod auth;
 pub mod capabilities;
+pub(crate) mod chat_tui;
 pub mod cli;
 pub mod config;
 pub mod connectors;

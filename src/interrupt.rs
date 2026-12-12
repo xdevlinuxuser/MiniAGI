@@ -17,6 +17,19 @@ pub fn active() -> bool {
     ACTIVE.load(Ordering::SeqCst)
 }
 
+/// Enable cancellation checks without installing a signal handler.
+///
+/// The full-screen chat installs this because it reads Ctrl+C as a key byte
+/// instead of letting the terminal raise SIGINT.
+pub fn activate() {
+    ACTIVE.store(true, Ordering::SeqCst);
+}
+
+/// Request cancellation of the current run. Safe to call from any thread.
+pub fn cancel() {
+    CANCELLED.store(true, Ordering::SeqCst);
+}
+
 pub fn cancelled() -> bool {
     CANCELLED.load(Ordering::SeqCst)
 }
