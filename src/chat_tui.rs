@@ -22,8 +22,8 @@ use crate::session::Message;
 #[cfg(unix)]
 use crate::tui::RawTerminal;
 use crate::tui::{
-    disable_mouse_reporting, draw_frame, enable_mouse_reporting, fit, read_key, terminal_size,
-    visible_width, Key,
+    char_width, disable_mouse_reporting, draw_frame, enable_mouse_reporting, fit, read_key,
+    sequence_width, terminal_size, visible_width, Key,
 };
 use crate::ui::UI;
 use crate::utils::is_tty_stdout;
@@ -67,6 +67,8 @@ pub enum ChatAction {
     Interrupt,
     /// The user picked this entry from the `/model` picker.
     ModelSelected(String),
+    /// The user picked this entry from the `/provider` picker.
+    ProviderSelected(String),
 }
 
 /// The conversation, editor, and status shown by the chat screen.
@@ -92,7 +94,9 @@ pub struct ChatView {
     show_help: bool,
     confirm: Option<ConfirmPrompt>,
     models: Vec<String>,
-    picker: Option<ModelPicker>,
+    providers: Vec<String>,
+    provider_id: String,
+    picker: Option<Picker>,
     color: bool,
     renderer: UI,
     last_width: Cell<usize>,
@@ -107,11 +111,21 @@ struct ConfirmPrompt {
     dangerous: bool,
 }
 
-/// Arrow-key selection list shown by `/model`.
+/// Arrow-key selection list shown by `/model` and `/provider`.
 #[derive(Clone, Debug)]
-struct ModelPicker {
+struct Picker {
+    kind: PickerKind,
+    title: &'static str,
     items: Vec<String>,
     selected: usize,
+    /// The entry to preselect and mark as current.
+    current: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PickerKind {
+    Model,
+    Provider,
 }
 
 impl ChatView {
@@ -138,6 +152,8 @@ impl ChatView {
             show_help: false,
             confirm: None,
             models: Vec::new(),
+            providers: Vec::new(),
+            provider_id: String::new(),
             picker: None,
             color: is_tty_stdout() && std::env::var_os("NO_COLOR").is_none(),
             renderer,
@@ -326,6 +342,13 @@ impl ChatView {
         self.models = models;
     }
 
+    /// Replace the list offered by the `/provider` picker and remember
+    /// which provider is current so it can be preselected and marked.
+    pub fn set_providers(&mut self, providers: Vec<String>, current: &str) {
+        self.providers = providers;
+        self.provider_id = current.to_string();
+    }
+
     /// Open the arrow-key model picker, starting on the current model.
     pub fn open_model_picker(&mut self) {
         if self.models.is_empty() {
@@ -335,14 +358,36 @@ impl ChatView {
             );
             return;
         }
-        let selected = self
-            .models
-            .iter()
-            .position(|model| model == &self.model)
-            .unwrap_or(0);
-        self.picker = Some(ModelPicker {
-            items: self.models.clone(),
+        let items = self.models.clone();
+        let current = self.model.clone();
+        self.open_picker(PickerKind::Model, "model", items, &current);
+    }
+
+    /// Open the arrow-key provider picker, starting on the current provider.
+    pub fn open_provider_picker(&mut self) {
+        if self.providers.is_empty() {
+            self.push(EntryKind::Info, "No providers are available.");
+            return;
+        }
+        let items = self.providers.clone();
+        let current = self.provider_id.clone();
+        self.open_picker(PickerKind::Provider, "provider", items, &current);
+    }
+
+    fn open_picker(
+        &mut self,
+        kind: PickerKind,
+        title: &'static str,
+        items: Vec<String>,
+        current: &str,
+    ) {
+        let selected = items.iter().position(|item| item == current).unwrap_or(0);
+        self.picker = Some(Picker {
+            kind,
+            title,
+            items,
             selected,
+            current: current.to_string(),
         });
     }
 
@@ -355,7 +400,10 @@ impl ChatView {
             Key::Enter => {
                 let picker = self.picker.take().unwrap();
                 match picker.items.get(picker.selected) {
-                    Some(model) => ChatAction::ModelSelected(model.clone()),
+                    Some(value) => match picker.kind {
+                        PickerKind::Model => ChatAction::ModelSelected(value.clone()),
+                        PickerKind::Provider => ChatAction::ProviderSelected(value.clone()),
+                    },
                     None => ChatAction::None,
                 }
             }
@@ -404,12 +452,17 @@ impl ChatView {
         match key {
             Key::Enter => {
                 let trimmed = self.input.trim();
-                if trimmed.eq_ignore_ascii_case("/model") {
+                let command = trimmed.to_ascii_lowercase();
+                if command == "/model" || command == "/provider" {
                     self.input.clear();
                     self.cursor = 0;
                     self.history_cursor = None;
-                    self.push_history("/model");
-                    self.open_model_picker();
+                    self.push_history(&command);
+                    if command == "/model" {
+                        self.open_model_picker();
+                    } else {
+                        self.open_provider_picker();
+                    }
                     ChatAction::None
                 } else if trimmed.is_empty() {
                     ChatAction::None
@@ -678,7 +731,7 @@ impl ChatView {
             self.overlay_confirm(&mut body, inner, prompt);
         }
         if let Some(picker) = &self.picker {
-            self.overlay_model_picker(&mut body, inner, picker);
+            self.overlay_picker(&mut body, inner, picker);
         }
         body.resize(body_height, String::new());
         for line in body {
@@ -776,6 +829,7 @@ impl ChatView {
             " /new          start a new session".to_string(),
             " /sessions     list saved sessions".to_string(),
             " /model        pick a model with arrow keys".to_string(),
+            " /provider     pick a provider with arrow keys".to_string(),
             " /connectors   use connected services".to_string(),
             " /quit         leave the chat".to_string(),
             String::new(),
@@ -796,18 +850,41 @@ impl ChatView {
         if self.picker.is_some() {
             return format!(
                 "{prompt}{}",
-                self.paint("2", "choose a model above — ↑↓ then Enter")
+                self.paint("2", "choose above — ↑↓ then Enter")
             );
         }
         if self.busy {
             return format!("{prompt}{}", self.paint("2", "(working… Ctrl+C cancels)"));
         }
         let chars: Vec<char> = self.input.chars().collect();
-        let mut start = 0;
-        if self.cursor >= available {
-            start = self.cursor + 1 - available;
+        let widths: Vec<usize> = chars.iter().map(|&ch| char_width(ch)).collect();
+        // Window by terminal cells, not chars, keeping the cursor visible:
+        // walk back from the cursor until the cells before it fill the line,
+        // then forward from the cursor with whatever budget remains.
+        let mut start = self.cursor.min(chars.len());
+        let mut used = 0usize;
+        while start > 0 {
+            let w = widths[start - 1];
+            if used + w > available {
+                break;
+            }
+            used += w;
+            start -= 1;
         }
-        let end = (start + available).min(chars.len());
+        let at_cursor = widths.get(self.cursor).copied().unwrap_or(0);
+        let mut budget = available.saturating_sub(used + at_cursor);
+        let mut end = self.cursor.min(chars.len());
+        while end < chars.len() {
+            let w = widths[end];
+            if w > budget && end > self.cursor {
+                break;
+            }
+            budget = budget.saturating_sub(w);
+            end += 1;
+        }
+        if self.cursor >= chars.len() {
+            end = chars.len();
+        }
         let mut text = String::new();
         for (index, ch) in chars[start..end].iter().enumerate() {
             let absolute = start + index;
@@ -844,10 +921,10 @@ impl ChatView {
         if let Some(picker) = &self.picker {
             return format!(
                 " {} · {} · {} · {}",
-                self.paint("2", "↑↓ select model"),
+                self.paint("2", &format!("↑↓ select {}", picker.title)),
                 self.paint("2", "Enter confirm"),
                 self.paint("2", "Esc cancel"),
-                self.paint("2", &format!("{} models", picker.items.len()))
+                self.paint("2", &format!("{} available", picker.items.len()))
             );
         }
         if self.busy {
@@ -979,7 +1056,7 @@ impl ChatView {
         format!("│{}│", fit(&format!(" {text}"), inner))
     }
 
-    fn overlay_model_picker(&self, body: &mut [String], width: usize, picker: &ModelPicker) {
+    fn overlay_picker(&self, body: &mut [String], width: usize, picker: &Picker) {
         let modal_width = width.saturating_sub(4).clamp(24, 76);
         let visible = body.len().saturating_sub(5).clamp(1, 10);
         let count = picker.items.len();
@@ -991,21 +1068,26 @@ impl ChatView {
         let end = (start + visible).min(count);
 
         let mut modal = Vec::new();
-        let title = format!("┌─ Select model ({}/{})", picker.selected + 1, count);
+        let title = format!(
+            "┌─ Select {} ({}/{})",
+            picker.title,
+            picker.selected + 1,
+            count
+        );
         let dashes = modal_width.saturating_sub(visible_width(&title) + 1);
         modal.push(self.paint("1;36", &format!("{title}{}", "─".repeat(dashes))));
         modal[0].push('┐');
         if start > 0 {
             modal.push(self.modal_line("↑ more above", modal_width));
         }
-        for (offset, model) in picker.items[start..end].iter().enumerate() {
+        for (offset, item) in picker.items[start..end].iter().enumerate() {
             let index = start + offset;
-            let current = model == &self.model;
+            let current = item == &picker.current;
             let suffix = if current { "  ● current" } else { "" };
             let text = if index == picker.selected {
-                self.paint("1;36", &format!("› {model}{suffix}"))
+                self.paint("1;36", &format!("› {item}{suffix}"))
             } else {
-                format!("  {model}{suffix}")
+                format!("  {item}{suffix}")
             };
             modal.push(self.modal_line(&text, modal_width));
         }
@@ -1096,6 +1178,8 @@ struct Glyph {
 
 fn styled_cells(text: &str) -> Vec<Glyph> {
     let mut cells = Vec::new();
+    let mut prev_zwj = false;
+    let mut ri_run = 0u32;
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch == '\x1b' {
@@ -1116,12 +1200,16 @@ fn styled_cells(text: &str) -> Vec<Glyph> {
                 width: 0,
                 newline: false,
             });
+            prev_zwj = false;
+            ri_run = 0;
         } else if ch == '\n' {
             cells.push(Glyph {
                 text: String::new(),
                 width: 0,
                 newline: true,
             });
+            prev_zwj = false;
+            ri_run = 0;
         } else if ch == '\t' {
             for _ in 0..4 {
                 cells.push(Glyph {
@@ -1130,12 +1218,16 @@ fn styled_cells(text: &str) -> Vec<Glyph> {
                     newline: false,
                 });
             }
+            prev_zwj = false;
+            ri_run = 0;
         } else {
+            let cell_width = sequence_width(ch, prev_zwj, &mut ri_run);
             cells.push(Glyph {
                 text: ch.to_string(),
-                width: 1,
+                width: cell_width,
                 newline: false,
             });
+            prev_zwj = ch == '\u{200d}';
         }
     }
     cells
@@ -1660,6 +1752,58 @@ mod tests {
     }
 
     #[test]
+    fn provider_picker_selects_with_arrow_keys() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.set_providers(
+            vec![
+                "openai".to_string(),
+                "anthropic".to_string(),
+                "ollama".to_string(),
+            ],
+            "anthropic",
+        );
+        type_text(&mut v, "/provider");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::None);
+        let joined = v.frame(100, 30).join("\n");
+        assert!(joined.contains("Select provider"));
+        assert!(joined.contains("› anthropic"));
+        assert!(joined.contains("current"));
+
+        assert_eq!(v.handle_key(Key::Up), ChatAction::None);
+        assert_eq!(
+            v.handle_key(Key::Enter),
+            ChatAction::ProviderSelected("openai".to_string())
+        );
+        v.handle_key(Key::Char('x'));
+        assert_eq!(v.input(), "x");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn provider_with_a_name_still_submits_directly() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.set_providers(vec!["openai".to_string()], "openai");
+        type_text(&mut v, "/provider ollama");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::Submit);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn provider_picker_escape_cancels() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.set_providers(vec!["openai".to_string(), "groq".to_string()], "openai");
+        type_text(&mut v, "/provider");
+        v.handle_key(Key::Enter);
+        assert_eq!(v.handle_key(Key::Esc), ChatAction::None);
+        type_text(&mut v, "hi");
+        assert_eq!(v.handle_key(Key::Enter), ChatAction::Submit);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
     fn page_and_wheel_scrolling_move_and_clamp() {
         let home = temp_home();
         let mut v = view(&home);
@@ -1684,6 +1828,48 @@ mod tests {
             v.handle_key(Key::PageUp);
         }
         assert_eq!(v.scroll, max_scroll);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn wrap_styled_respects_wide_characters() {
+        assert_eq!(wrap_styled("ab你好cd", 4), ["ab你", "好cd"]);
+        let lines = wrap_styled("a😀b😀c", 4);
+        assert_eq!(lines, ["a😀b", "😀c"]);
+        assert!(lines.iter().all(|line| visible_width(line) <= 4));
+        // A wide char that cannot fit anywhere still gets its own line.
+        let lines = wrap_styled("你", 1);
+        assert_eq!(lines.len(), 1);
+    }
+
+    #[test]
+    fn frame_borders_align_with_wide_text_and_input() {
+        let home = temp_home();
+        let mut v = view(&home);
+        v.push(EntryKind::Info, &"你好世界".repeat(30));
+        v.push(EntryKind::Assistant, "emoji 😀🎉 and e\u{301} accents");
+        type_text(&mut v, "你好世界你好世界");
+        let frame = v.frame(80, 24);
+        assert_eq!(frame.len(), 24);
+        for line in &frame {
+            assert_eq!(visible_width(line), 80, "misaligned line: {line:?}");
+            assert!(
+                line.ends_with(['│', '┐', '┘', '┤']),
+                "border not at edge: {line:?}"
+            );
+        }
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn input_window_scrolls_by_cells_for_wide_chars() {
+        let home = temp_home();
+        let mut v = view(&home);
+        type_text(&mut v, &"你".repeat(30));
+        let frame = v.frame(58, 20);
+        assert!(frame.iter().all(|line| visible_width(line) == 58));
+        // The window scrolled: a leading ellipsis marks the hidden prefix.
+        assert!(frame.join("\n").contains('…'));
         std::fs::remove_dir_all(&home).ok();
     }
 }

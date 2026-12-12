@@ -698,8 +698,164 @@ pub(crate) fn one_line(text: &str, max_chars: usize) -> String {
     out
 }
 
+/// Terminal cell width of one char, ignoring ANSI sequences and tabs
+/// (callers expand tabs themselves). This is a wcwidth-style approximation:
+/// East Asian Wide/Fullwidth and emoji pictographs take 2 cells, combining
+/// marks and joiners take 0, everything else printable takes 1.
+pub(crate) fn char_width(ch: char) -> usize {
+    let cp = ch as u32;
+    if cp < 0x20 || (0x7f..0xa0).contains(&cp) {
+        return 0;
+    }
+    // Zero-width: combining marks, variation selectors, joiners, and
+    // emoji modifiers (skin tones would otherwise fall in an emoji range).
+    if matches!(
+        ch,
+        '\u{0300}'..='\u{036f}'
+            | '\u{0483}'..='\u{0489}'
+            | '\u{0591}'..='\u{05bd}'
+            | '\u{05bf}'
+            | '\u{05c1}'..='\u{05c2}'
+            | '\u{05c4}'..='\u{05c7}'
+            | '\u{0610}'..='\u{061a}'
+            | '\u{064b}'..='\u{065f}'
+            | '\u{0670}'
+            | '\u{06d6}'..='\u{06dc}'
+            | '\u{06df}'..='\u{06e4}'
+            | '\u{06e7}'..='\u{06e8}'
+            | '\u{06ea}'..='\u{06ed}'
+            | '\u{0711}'
+            | '\u{0730}'..='\u{074a}'
+            | '\u{07a6}'..='\u{07b0}'
+            | '\u{07eb}'..='\u{07f3}'
+            | '\u{0816}'..='\u{0819}'
+            | '\u{081b}'..='\u{0823}'
+            | '\u{0825}'..='\u{0827}'
+            | '\u{0829}'..='\u{082d}'
+            | '\u{0859}'..='\u{085b}'
+            | '\u{08d3}'..='\u{08e1}'
+            | '\u{093a}'
+            | '\u{093c}'
+            | '\u{0941}'..='\u{0948}'
+            | '\u{094d}'
+            | '\u{0951}'..='\u{0957}'
+            | '\u{0962}'..='\u{0963}'
+            | '\u{0981}'
+            | '\u{09bc}'
+            | '\u{09c1}'..='\u{09c4}'
+            | '\u{09cd}'
+            | '\u{09e2}'..='\u{09e3}'
+            | '\u{0e31}'
+            | '\u{0e34}'..='\u{0e3a}'
+            | '\u{0e47}'..='\u{0e4e}'
+            | '\u{1ab0}'..='\u{1ace}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{20d0}'..='\u{20f0}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{fe20}'..='\u{fe2f}'
+            | '\u{feff}'
+            | '\u{1f3fb}'..='\u{1f3ff}'
+            | '\u{e0100}'..='\u{e01ef}'
+    ) {
+        return 0;
+    }
+    // Wide: East Asian Wide/Fullwidth and emoji presentation ranges.
+    if matches!(
+        ch,
+        '\u{1100}'..='\u{115f}'
+            | '\u{231a}'..='\u{231b}'
+            | '\u{2329}'..='\u{232a}'
+            | '\u{23e9}'..='\u{23ec}'
+            | '\u{23f0}'
+            | '\u{23f3}'
+            | '\u{25fd}'..='\u{25fe}'
+            | '\u{2614}'..='\u{2615}'
+            | '\u{2648}'..='\u{2653}'
+            | '\u{267f}'
+            | '\u{2693}'
+            | '\u{26a1}'
+            | '\u{26aa}'..='\u{26ab}'
+            | '\u{26bd}'..='\u{26be}'
+            | '\u{26c4}'..='\u{26c5}'
+            | '\u{26ce}'
+            | '\u{26d4}'
+            | '\u{26ea}'
+            | '\u{26f2}'..='\u{26f3}'
+            | '\u{26f5}'
+            | '\u{26fa}'
+            | '\u{26fd}'
+            | '\u{2705}'
+            | '\u{270a}'..='\u{270b}'
+            | '\u{2728}'
+            | '\u{274c}'
+            | '\u{274e}'
+            | '\u{2753}'..='\u{2755}'
+            | '\u{2757}'
+            | '\u{2795}'..='\u{2797}'
+            | '\u{27b0}'
+            | '\u{27bf}'
+            | '\u{2b1b}'..='\u{2b1c}'
+            | '\u{2b50}'
+            | '\u{2b55}'
+            | '\u{2e80}'..='\u{a4cf}'
+            | '\u{ac00}'..='\u{d7a3}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{fe10}'..='\u{fe19}'
+            | '\u{fe30}'..='\u{fe6f}'
+            | '\u{ff00}'..='\u{ff60}'
+            | '\u{ffe0}'..='\u{ffe6}'
+            | '\u{16fe0}'..='\u{16fe4}'
+            | '\u{17000}'..='\u{187f7}'
+            | '\u{18800}'..='\u{18cd5}'
+            | '\u{18d00}'..='\u{18d08}'
+            | '\u{1b000}'..='\u{1b152}'
+            | '\u{1b164}'..='\u{1b167}'
+            | '\u{1b170}'..='\u{1b2fb}'
+            | '\u{1f000}'..='\u{1f64f}'
+            | '\u{1f680}'..='\u{1f6ff}'
+            | '\u{1f900}'..='\u{1f9ff}'
+            | '\u{1fa70}'..='\u{1faff}'
+            | '\u{20000}'..='\u{2fffd}'
+            | '\u{30000}'..='\u{3fffd}'
+    ) {
+        return 2;
+    }
+    1
+}
+
+pub(crate) fn is_regional_indicator(ch: char) -> bool {
+    ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch)
+}
+
+/// Width of `ch` given the preceding visible char was a ZWJ or a regional
+/// indicator (sequence-aware zero widths: joined emoji and flag pairs
+/// render as a single glyph). `ri_run` counts consecutive indicators.
+pub(crate) fn sequence_width(ch: char, prev_zwj: bool, ri_run: &mut u32) -> usize {
+    let width = if prev_zwj {
+        0
+    } else if is_regional_indicator(ch) {
+        *ri_run += 1;
+        if *ri_run % 2 == 0 {
+            0
+        } else {
+            char_width(ch)
+        }
+    } else {
+        char_width(ch)
+    };
+    if !is_regional_indicator(ch) {
+        *ri_run = 0;
+    }
+    width
+}
+
 pub(crate) fn visible_width(text: &str) -> usize {
     let mut width = 0;
+    let mut prev_zwj = false;
+    let mut ri_run = 0u32;
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch == '\x1b' {
@@ -713,18 +869,29 @@ pub(crate) fn visible_width(text: &str) -> usize {
             } else {
                 chars.next();
             }
+            prev_zwj = false;
+            ri_run = 0;
             continue;
         }
-        width += 1;
+        if ch == '\t' {
+            width += 4;
+            prev_zwj = false;
+            ri_run = 0;
+            continue;
+        }
+        width += sequence_width(ch, prev_zwj, &mut ri_run);
+        prev_zwj = ch == '\u{200d}';
     }
     width
 }
 
 pub(crate) fn truncate_visible(text: &str, width: usize) -> String {
     let mut out = String::new();
-    let mut used = 0;
+    let mut used = 0usize;
+    let mut prev_zwj = false;
+    let mut ri_run = 0u32;
     let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
+    'outer: while let Some(ch) = chars.next() {
         if ch == '\x1b' {
             out.push(ch);
             if chars.peek() == Some(&'[') {
@@ -738,13 +905,29 @@ pub(crate) fn truncate_visible(text: &str, width: usize) -> String {
             } else if let Some(next) = chars.next() {
                 out.push(next);
             }
+            prev_zwj = false;
+            ri_run = 0;
             continue;
         }
-        if used >= width {
+        if ch == '\t' {
+            for _ in 0..4 {
+                if used >= width {
+                    break 'outer;
+                }
+                out.push(' ');
+                used += 1;
+            }
+            prev_zwj = false;
+            ri_run = 0;
+            continue;
+        }
+        let cell = sequence_width(ch, prev_zwj, &mut ri_run);
+        if used + cell > width {
             break;
         }
         out.push(ch);
-        used += 1;
+        used += cell;
+        prev_zwj = ch == '\u{200d}';
     }
     if text.contains('\x1b') {
         out.push_str("\x1b[0m");
@@ -788,13 +971,16 @@ pub(crate) enum Key {
 
 #[cfg(unix)]
 pub(crate) fn draw_frame(lines: &[String]) -> io::Result<()> {
+    // Address each row absolutely instead of relying on '\n': a line that
+    // fills the last column leaves the cursor in the wrap-pending state,
+    // and a following newline then skips a row on some terminals.
     let mut out = String::from("\x1b[H");
     for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            out.push_str(&format!("\x1b[{};1H", index + 1));
+        }
         out.push_str(line);
         out.push_str("\x1b[K");
-        if index + 1 < lines.len() {
-            out.push('\n');
-        }
     }
     let mut stdout = io::stdout().lock();
     stdout.write_all(out.as_bytes())?;
@@ -1145,5 +1331,39 @@ mod tests {
         // Ordinary keys are unaffected.
         assert_eq!(parse_csi(b"5~"), Key::PageUp);
         assert_eq!(parse_csi(b"A"), Key::Up);
+    }
+
+    #[test]
+    fn visible_width_is_cell_aware() {
+        assert_eq!(visible_width("hello"), 5);
+        // CJK ideographs occupy two terminal cells each.
+        assert_eq!(visible_width("a你好b"), 6);
+        assert_eq!(visible_width("😀"), 2);
+        // Combining marks are zero-width.
+        assert_eq!(visible_width("e\u{301}"), 1);
+        // Tabs expand to the same 4 cells truncate_visible emits.
+        assert_eq!(visible_width("a\tb"), 6);
+        // ANSI styling does not count.
+        assert_eq!(visible_width("\x1b[31m你好\x1b[0m"), 4);
+        // ZWJ emoji sequences and flag pairs render as one glyph.
+        assert_eq!(
+            visible_width("\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}"),
+            2
+        );
+        assert_eq!(visible_width("\u{1F1FA}\u{1F1F8}"), 2);
+        // Skin-tone modifiers add no width.
+        assert_eq!(visible_width("\u{1F44D}\u{1F3FD}"), 2);
+    }
+
+    #[test]
+    fn truncate_visible_never_splits_a_wide_char() {
+        assert_eq!(truncate_visible("ab你c", 3), "ab");
+        assert_eq!(truncate_visible("ab你c", 4), "ab你");
+        assert_eq!(truncate_visible("ab你c", 5), "ab你c");
+        assert_eq!(fit("a你", 4), "a你 ");
+        assert_eq!(
+            truncate_visible("\x1b[31mab你c\x1b[0m", 3),
+            "\x1b[31mab\x1b[0m"
+        );
     }
 }

@@ -141,9 +141,9 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "Shortcut for /set mode. full allows everything, ask confirms mutating tools, readonly blocks them.",
     ),
     (
-        "/model <name>",
+        "/model [set] <name>",
         "change model for this chat",
-        "Shortcut for /set model. With no name, shows the current model.",
+        "Shortcut for /set model. With no name, shows the current model and opens an arrow-key picker in the full-screen chat.",
     ),
     (
         "/models [sync] [provider]",
@@ -151,9 +151,9 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "Shows provider metadata and models for the current or named provider. Add sync to refresh the cached list first.",
     ),
     (
-        "/provider <name>",
+        "/provider [set] <name>",
         "change provider for this chat",
-        "Shortcut for /set provider. With no name, shows the current provider.",
+        "Shortcut for /set provider. With no name, shows the current provider and opens an arrow-key picker in the full-screen chat. Changing provider also clears the model.",
     ),
     (
         "/cwd <path>",

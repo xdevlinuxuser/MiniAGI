@@ -872,6 +872,12 @@ fn apply_chat_meta(view: &mut ChatView, app: &App, agent: &Agent) {
     if let Some(def) = provider_def_for(app) {
         view.set_models(models::list(&app.home, def));
     }
+    let provider_ids: Vec<String> = providers::picker_list()
+        .iter()
+        .map(|def| def.id.to_string())
+        .collect();
+    let current_provider = provider_def_for(app).map(|def| def.id).unwrap_or("");
+    view.set_providers(provider_ids, current_provider);
 }
 
 fn chat_intro(app: &App, session: &Session) -> String {
@@ -999,6 +1005,9 @@ fn cmd_chat_tui(
             let text = match action {
                 chat_tui::ChatAction::Submit => view.lock().unwrap().take_input(),
                 chat_tui::ChatAction::ModelSelected(model) => format!("/model {model}"),
+                chat_tui::ChatAction::ProviderSelected(provider) => {
+                    format!("/provider {provider}")
+                }
                 _ => {
                     painter.redraw();
                     continue;
@@ -1294,6 +1303,22 @@ fn apply_setting(
         )),
     }
     Ok(())
+}
+
+/// `/model` and `/provider` accept an optional `set` verb, so
+/// `/provider set openai` works as well as `/provider openai`.
+/// A bare trailing `set` means "no value".
+fn setting_value(rest: &str) -> &str {
+    let trimmed = rest.trim();
+    let value = trimmed
+        .strip_prefix("set ")
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if value.eq_ignore_ascii_case("set") {
+        ""
+    } else {
+        value
+    }
 }
 
 fn handle_slash(
@@ -1645,8 +1670,8 @@ fn handle_slash(
             }
         }
         "/mode" => apply_setting("mode", rest, options, app, agent, ui)?,
-        "/model" => apply_setting("model", rest, options, app, agent, ui)?,
-        "/provider" => apply_setting("provider", rest, options, app, agent, ui)?,
+        "/model" => apply_setting("model", setting_value(rest), options, app, agent, ui)?,
+        "/provider" => apply_setting("provider", setting_value(rest), options, app, agent, ui)?,
         "/set" => {
             let (key, value) = if let Some((key, value)) = rest.split_once('=') {
                 (key.trim(), value.trim())
@@ -3535,4 +3560,20 @@ fn write_stdin() -> Result<String> {
     io::stdin().read_to_string(&mut text)?;
     let _ = io::stdout().flush();
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::setting_value;
+
+    #[test]
+    fn setting_value_accepts_an_optional_set_verb() {
+        assert_eq!(setting_value("openai"), "openai");
+        assert_eq!(setting_value("set openai"), "openai");
+        assert_eq!(setting_value("  set  groq  "), "groq");
+        assert_eq!(setting_value("set"), "");
+        assert_eq!(setting_value(""), "");
+        // Only a leading verb is stripped; names containing "set" survive.
+        assert_eq!(setting_value("setplay"), "setplay");
+    }
 }

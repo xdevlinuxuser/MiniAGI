@@ -299,11 +299,12 @@ miniagi autopilot --goal "Set up CI" --cycles 3
 `/last [n]`, `/search <text>`, `/retry`, `/undo`, `/compact`,
 `/tools`, `/memory [query]`, `/lessons [query]`, `/skills [name]`, `/connectors [action] [name]`, `/goals`, `/goal add <text>`,
 `/set <key> <value>`, `/mode full|ask|readonly`,
-`/model <name>`, `/models [sync] [provider]`, `/provider <name>`, `/cwd <path>`,
+`/model [set] <name>`, `/models [sync] [provider]`, `/provider [set] <name>`, `/cwd <path>`,
 `/reflect`, `/dream`, `/doctor`, `/init`, `/quit`.
 
 `/set` changes `model`, `provider`, `mode`, or `cwd` in one place; `/model`,
-`/provider`, `/mode`, and `/cwd` remain as shortcuts. Run `/help <command>` for
+`/provider`, `/mode`, and `/cwd` remain as shortcuts. In the full-screen chat,
+bare `/model` and `/provider` open arrow-key pickers. Run `/help <command>` for
 usage details, or `/help` alone for the full list.
 
 Press **Ctrl+C** while the model is responding to cancel that response and
