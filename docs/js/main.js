@@ -94,7 +94,7 @@ function setupMobileNav() {
 /* --- Reveal-on-scroll (progressive enhancement) --- */
 function setupReveal() {
   const targets = document.querySelectorAll(
-    ".reveal, .section-header, .feature-card, .tui-window, .dashboard-copy, .install-card, .install-steps, .about-text, .stat"
+    ".reveal, .section-header, .feature-card, .terminal-window, .dashboard-copy, .install-card, .install-steps, .about-text, .stat"
   );
   if (!targets.length) return;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

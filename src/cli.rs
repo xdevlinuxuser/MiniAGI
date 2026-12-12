@@ -15,6 +15,7 @@ use crate::capabilities;
 use crate::chat_tui::{self, ChatView, EntryKind, Painter};
 use crate::config::{ensure_home, resolve_home, Config};
 use crate::connectors::{self, Connector, ConnectorKind, ConnectorStore};
+use crate::dashboard::Key;
 use crate::evaluate;
 use crate::goals::{Goal, GoalsStore};
 use crate::history;
@@ -33,7 +34,6 @@ use crate::skill_hub;
 use crate::skills::SkillStore;
 use crate::tools::ToolRegistry;
 use crate::triggers::TriggerQueue;
-use crate::tui::Key;
 use crate::ui::UI;
 use crate::update;
 use crate::utils::{expand_tilde, now_iso, read_text, resolve_path, slugify, truncate};
@@ -227,8 +227,9 @@ enum Command {
         #[arg(long)]
         ping: bool,
     },
-    /// Open the full-screen terminal dashboard.
-    Tui {
+    /// Open the MiniAGI Dashboard, the full-screen terminal dashboard.
+    #[command(name = "dashboard", alias = "tui")]
+    Dashboard {
         /// Seconds between automatic data refreshes (1-60).
         #[arg(long, default_value_t = 3)]
         refresh: u64,
@@ -643,7 +644,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
         Some(Command::Eval { ping }) => cmd_eval(&options, ping),
-        Some(Command::Tui { refresh }) => cmd_tui(&options, refresh),
+        Some(Command::Dashboard { refresh }) => cmd_dashboard(&options, refresh),
         Some(Command::Capabilities { json }) => cmd_capabilities(&options, json),
         Some(Command::Setup {
             provider,
@@ -3172,9 +3173,9 @@ fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
     Ok(())
 }
 
-fn cmd_tui(options: &Options, refresh: u64) -> Result<()> {
+fn cmd_dashboard(options: &Options, refresh: u64) -> Result<()> {
     ensure_home(&options.home, false)?;
-    crate::tui::run(&options.home, &options.cwd, refresh)
+    crate::dashboard::run(&options.home, &options.cwd, refresh)
 }
 
 fn cmd_capabilities(options: &Options, json: bool) -> Result<()> {

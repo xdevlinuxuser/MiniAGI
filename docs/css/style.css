@@ -486,7 +486,7 @@ code {
   align-items: center;
 }
 
-.tui-window {
+.terminal-window {
   min-width: 0;
   background: #0f1117;
   border: 1px solid var(--border);
@@ -495,7 +495,7 @@ code {
   overflow: hidden;
 }
 
-.tui-screen {
+.terminal-screen {
   margin: 0;
   padding: 1rem 1.1rem 1.2rem;
   overflow-x: auto;
@@ -507,11 +507,11 @@ code {
   tab-size: 2;
 }
 
-.tui-border { color: #3b4357; }
-.tui-title { color: #a5b4fc; font-weight: 700; }
-.tui-accent { color: #22d3ee; font-weight: 700; }
-.tui-dim { color: #64748b; }
-.tui-green { color: #34d399; font-weight: 700; }
+.terminal-border { color: #3b4357; }
+.terminal-title { color: #a5b4fc; font-weight: 700; }
+.terminal-accent { color: #22d3ee; font-weight: 700; }
+.terminal-dim { color: #64748b; }
+.terminal-green { color: #34d399; font-weight: 700; }
 
 .dashboard-copy {
   min-width: 0;
@@ -770,7 +770,7 @@ kbd {
     grid-template-columns: 1fr;
   }
 
-  .tui-screen {
+  .terminal-screen {
     font-size: 0.62rem;
     padding: 0.85rem;
   }

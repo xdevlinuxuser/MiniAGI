@@ -17,14 +17,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::agent::Event;
-use crate::permissions::ConfirmOutcome;
-use crate::session::Message;
 #[cfg(unix)]
-use crate::tui::RawTerminal;
-use crate::tui::{
+use crate::dashboard::RawTerminal;
+use crate::dashboard::{
     char_width, disable_mouse_reporting, draw_frame, enable_mouse_reporting, fit, read_key,
     sequence_width, terminal_size, visible_width, Key,
 };
+use crate::permissions::ConfirmOutcome;
+use crate::session::Message;
 use crate::ui::UI;
 use crate::utils::is_tty_stdout;
 

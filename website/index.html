@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MiniAGI — Your Self-Improving Personal AI Agent</title>
-  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Full-screen chat with arrow-key model and provider pickers, a terminal dashboard, service connectors, and one-command install." />
+  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. Full-screen chat with arrow-key model and provider pickers, the MiniAGI Dashboard, service connectors, and one-command install." />
   <meta name="theme-color" content="#0b0c10" />
   <meta property="og:title" content="MiniAGI — Your personal AI agent" />
-  <meta property="og:description" content="A minimal, self-improving AI agent in Rust, with a full-screen chat, arrow-key model/provider pickers, and a terminal dashboard." />
+  <meta property="og:description" content="A minimal, self-improving AI agent in Rust, with a full-screen chat, arrow-key model/provider pickers, and the MiniAGI Dashboard." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236366f1'/%3E%3Ctext x='32' y='44' font-family='monospace' font-size='34' font-weight='700' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -40,7 +40,7 @@
   <header class="hero">
     <div class="container hero-container">
       <div class="hero-content">
-        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v4.3.0" target="_blank" rel="noopener" class="hero-badge">v4.3.0 • Released</a>
+        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v4.4.0" target="_blank" rel="noopener" class="hero-badge">v4.4.0 • Released</a>
         <h1>MiniAGI<br /><span class="gradient-text">Your personal AI agent.</span></h1>
         <p class="hero-sub">
           A minimal, self-improving AI agent with <strong>full access to your computer</strong>,
@@ -51,7 +51,7 @@
           <a href="#install" class="btn btn-primary">Install MiniAGI</a>
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-outline">View on GitHub</a>
         </div>
-        <a href="#chat" class="hero-note">New in 4.3 · arrow-key /model &amp; /provider pickers →</a>
+        <a href="#dashboard" class="hero-note">New in 4.4 · miniagi dashboard replaces miniagi tui →</a>
         <div class="hero-install">
           <div class="install-card">
             <div class="install-header">
@@ -98,32 +98,32 @@
         </p>
       </div>
       <div class="dashboard-grid">
-        <div class="tui-window reveal">
+        <div class="terminal-window reveal">
           <div class="terminal-header">
             <div class="dot dot-red"></div>
             <div class="dot dot-yellow"></div>
             <div class="dot dot-green"></div>
             <span>miniagi chat</span>
           </div>
-          <pre class="tui-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="tui-border">┌─ <span class="tui-title">MiniAGI 4.3.0 · chat</span> ─────────────── <span class="tui-dim">Sat 12 Dec 08:49</span> ─┐</span>
-<span class="tui-border">│</span> <span class="tui-accent">ollama</span> · llama3.2:3b · mode full · chat · 42 tokens     <span class="tui-border">│</span>
-<span class="tui-border">├─────────────────────────────────────────────────────────┤</span>
-<span class="tui-border">│</span> <span class="tui-accent">You&gt;</span> profile this machine and save what you learned     <span class="tui-border">│</span>
-<span class="tui-border">│</span>  <span class="tui-dim">→</span> bash uname -a &amp;&amp; free -h                             <span class="tui-border">│</span>
-<span class="tui-border">│</span>  <span class="tui-green">✓</span> bash exit_code: 0                                    <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-green">MiniAGI</span> Machine profile saved: Void Linux, 8 CPUs,      <span class="tui-border">│</span>
-<span class="tui-border">│</span>                                                         <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">┌─ Select model (2/4)────────────────┐</span>          <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">│</span>   llama3.2:3b  <span class="tui-dim">● current</span>           <span class="tui-title">│</span>          <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">│</span> <span class="tui-accent">› qwen2.5:7b</span>                     <span class="tui-title">│</span>            <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">│</span>   mistral:latest                 <span class="tui-title">│</span>            <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">│</span>   phi4:latest                    <span class="tui-title">│</span>            <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">│</span> <span class="tui-dim">↑↓/jk select · Enter · Esc</span>       <span class="tui-title">│</span>            <span class="tui-border">│</span>
-<span class="tui-border">│</span>         <span class="tui-title">└────────────────────────────────────┘</span>          <span class="tui-border">│</span>
-<span class="tui-border">├─────────────────────────────────────────────────────────┤</span>
-<span class="tui-border">│</span> <span class="tui-accent">You&gt;</span> /model                                             <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-dim">Enter send · ↑↓ history · PgUp/PgDn scroll · 42 tokens</span>  <span class="tui-border">│</span>
-<span class="tui-border">└─────────────────────────────────────────────────────────┘</span></pre>
+          <pre class="terminal-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI 4.4.0 · chat</span> ─────────────── <span class="terminal-dim">Sat 12 Dec 08:49</span> ─┐</span>
+<span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · chat · 42 tokens     <span class="terminal-border">│</span>
+<span class="terminal-border">├─────────────────────────────────────────────────────────┤</span>
+<span class="terminal-border">│</span> <span class="terminal-accent">You&gt;</span> profile this machine and save what you learned     <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>  <span class="terminal-dim">→</span> bash uname -a &amp;&amp; free -h                             <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>  <span class="terminal-green">✓</span> bash exit_code: 0                                    <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-green">MiniAGI</span> Machine profile saved: Void Linux, 8 CPUs,      <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>                                                         <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">┌─ Select model (2/4)────────────────┐</span>          <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   llama3.2:3b  <span class="terminal-dim">● current</span>           <span class="terminal-title">│</span>          <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">│</span> <span class="terminal-accent">› qwen2.5:7b</span>                     <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   mistral:latest                 <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   phi4:latest                    <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">│</span> <span class="terminal-dim">↑↓/jk select · Enter · Esc</span>       <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>         <span class="terminal-title">└────────────────────────────────────┘</span>          <span class="terminal-border">│</span>
+<span class="terminal-border">├─────────────────────────────────────────────────────────┤</span>
+<span class="terminal-border">│</span> <span class="terminal-accent">You&gt;</span> /model                                             <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-dim">Enter send · ↑↓ history · PgUp/PgDn scroll · 42 tokens</span>  <span class="terminal-border">│</span>
+<span class="terminal-border">└─────────────────────────────────────────────────────────┘</span></pre>
         </div>
         <div class="dashboard-copy reveal">
           <h3>Chat that feels like an editor.</h3>
@@ -190,8 +190,8 @@
         </div>
         <div class="feature-card">
           <div class="feature-icon">🧭</div>
-          <h3>Live terminal dashboard</h3>
-          <p><code>miniagi tui</code> opens a read-only full-screen view of sessions, connectors, skills, goals, tools, memory, and lessons. No provider request needed.</p>
+          <h3>MiniAGI Dashboard</h3>
+          <p><code>miniagi dashboard</code> opens a read-only full-screen view of sessions, connectors, skills, goals, tools, memory, and lessons. No provider request needed.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🔌</div>
@@ -211,40 +211,40 @@
   <section id="dashboard" class="section section-alt">
     <div class="container">
       <div class="section-header">
-        <span class="eyebrow">New in v4.0</span>
+        <span class="eyebrow">New in v4.4 · formerly miniagi tui</span>
         <h2 class="section-title">Your whole agent, at a glance.</h2>
         <p class="section-sub">
-          <code>miniagi tui</code> is a full-screen, keyboard-driven dashboard for everything
+          <code>miniagi dashboard</code> is a full-screen, keyboard-driven dashboard for everything
           MiniAGI knows and is working on — without starting a chat or spending a token.
         </p>
       </div>
       <div class="dashboard-grid">
-        <div class="tui-window">
+        <div class="terminal-window">
           <div class="terminal-header">
             <div class="dot dot-red"></div>
             <div class="dot dot-yellow"></div>
             <div class="dot dot-green"></div>
-            <span>miniagi tui</span>
+            <span>miniagi dashboard</span>
           </div>
-          <pre class="tui-screen"><span class="tui-border">┌─ <span class="tui-title">MiniAGI 4.3.0</span> ─────────────────────── <span class="tui-dim">Sat 12 Dec 06:43</span> ─┐</span>
-<span class="tui-border">│</span> <span class="tui-accent">ollama</span> · llama3.2:3b · mode full · <span class="tui-dim">~/.miniagi</span>          <span class="tui-border">│</span>
-<span class="tui-border">├───────────────────────────────────────────────────────────┤</span>
-<span class="tui-border">│</span> <span class="tui-title">NAVIGATION</span>        <span class="tui-border">│</span> <span class="tui-title">─ OVERVIEW ───────────────────────────</span> <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-dim">──────────</span>        <span class="tui-border">│</span>  provider   ollama                    <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-accent">▸ 1 Overview</span>      <span class="tui-border">│</span>  model      llama3.2:3b               <span class="tui-border">│</span>
-<span class="tui-border">│</span>   2 Sessions  <span class="tui-green">39</span>  <span class="tui-border">│</span>  mode       full                      <span class="tui-border">│</span>
-<span class="tui-border">│</span>   3 Connectors <span class="tui-green">4</span>  <span class="tui-border">│</span>  home       ~/.miniagi                <span class="tui-border">│</span>
-<span class="tui-border">│</span>   4 Skills    <span class="tui-green">14</span>  <span class="tui-border">│</span>                                       <span class="tui-border">│</span>
-<span class="tui-border">│</span>   5 Work      <span class="tui-green">14</span>  <span class="tui-border">│</span> <span class="tui-title">─ ACTIVITY ───────────────────────────</span> <span class="tui-border">│</span>
-<span class="tui-border">│</span>   6 Tools     <span class="tui-green">51</span>  <span class="tui-border">│</span>  connectors 4 (3 ready) · memories 86 <span class="tui-border">│</span>
-<span class="tui-border">│</span>   7 Knowledge <span class="tui-green">125</span> <span class="tui-border">│</span>  skills 14 · lessons 39 · tools 51    <span class="tui-border">│</span>
-<span class="tui-border">│</span>                   <span class="tui-border">│</span>  goals 14 open · plans 0 active       <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-dim">r</span>  reload stores  <span class="tui-border">│</span>                                       <span class="tui-border">│</span>
-<span class="tui-border">│</span> <span class="tui-dim">?</span>  keyboard help  <span class="tui-border">│</span> <span class="tui-title">─ RECENT SESSIONS ───────────────────</span> <span class="tui-border">│</span>
-<span class="tui-border">│</span>                   <span class="tui-border">│</span>  20261212-...  Hello   9,866 tokens  <span class="tui-border">│</span>
-<span class="tui-border">├───────────────────────────────────────────────────────────┤</span>
-<span class="tui-border">│</span> <span class="tui-dim">1-7 tabs · tab/←→ switch · r refresh · ? help · q quit</span>   <span class="tui-border">│</span>
-<span class="tui-border">└───────────────────────────────────────────────────────────┘</span></pre>
+          <pre class="terminal-screen"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI Dashboard 4.4.0</span> ───────────── <span class="terminal-dim">Sat 12 Dec 06:43</span> ─┐</span>
+<span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · <span class="terminal-dim">~/.miniagi</span>          <span class="terminal-border">│</span>
+<span class="terminal-border">├───────────────────────────────────────────────────────────┤</span>
+<span class="terminal-border">│</span> <span class="terminal-title">NAVIGATION</span>        <span class="terminal-border">│</span> <span class="terminal-title">─ OVERVIEW ───────────────────────────</span> <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-dim">──────────</span>        <span class="terminal-border">│</span>  provider   ollama                    <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-accent">▸ 1 Overview</span>      <span class="terminal-border">│</span>  model      llama3.2:3b               <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   2 Sessions  <span class="terminal-green">39</span>  <span class="terminal-border">│</span>  mode       full                      <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   3 Connectors <span class="terminal-green">4</span>  <span class="terminal-border">│</span>  home       ~/.miniagi                <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   4 Skills    <span class="terminal-green">14</span>  <span class="terminal-border">│</span>                                       <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   5 Work      <span class="terminal-green">14</span>  <span class="terminal-border">│</span> <span class="terminal-title">─ ACTIVITY ───────────────────────────</span> <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   6 Tools     <span class="terminal-green">51</span>  <span class="terminal-border">│</span>  connectors 4 (3 ready) · memories 86 <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>   7 Knowledge <span class="terminal-green">125</span> <span class="terminal-border">│</span>  skills 14 · lessons 39 · tools 51    <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>                   <span class="terminal-border">│</span>  goals 14 open · plans 0 active       <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-dim">r</span>  reload stores  <span class="terminal-border">│</span>                                       <span class="terminal-border">│</span>
+<span class="terminal-border">│</span> <span class="terminal-dim">?</span>  keyboard help  <span class="terminal-border">│</span> <span class="terminal-title">─ RECENT SESSIONS ───────────────────</span> <span class="terminal-border">│</span>
+<span class="terminal-border">│</span>                   <span class="terminal-border">│</span>  20261212-...  Hello   9,866 tokens  <span class="terminal-border">│</span>
+<span class="terminal-border">├───────────────────────────────────────────────────────────┤</span>
+<span class="terminal-border">│</span> <span class="terminal-dim">1-7 tabs · tab/←→ switch · r refresh · ? help · q quit</span>   <span class="terminal-border">│</span>
+<span class="terminal-border">└───────────────────────────────────────────────────────────┘</span></pre>
         </div>
         <div class="dashboard-copy">
           <h3>Seven live views. Zero model calls.</h3>
@@ -268,10 +268,11 @@
               <span class="install-label">Open the dashboard</span>
               <button class="copy-btn" id="copyBtn3" aria-label="Copy dashboard command">Copy</button>
             </div>
-            <code class="install-code" id="installCode3">miniagi tui</code>
+            <code class="install-code" id="installCode3">miniagi dashboard</code>
             <p class="install-hint">
               Read-only by design. Auto-refreshes every 3 seconds; use
-              <code>miniagi tui --refresh 10</code> to change it. Piped output prints one static frame.
+              <code>miniagi dashboard --refresh 10</code> to change it. The former
+              <code>miniagi tui</code> name still works. Piped output prints one static frame.
             </p>
           </div>
         </div>
@@ -319,7 +320,7 @@
             that lives on your computer. It operates through real tools, remembers what it learns, and improves its own skills.
           </p>
           <p>
-            It's kept deliberately compact and dependency-light, with a full-screen chat and terminal dashboard,
+            It's kept deliberately compact and dependency-light, with a full-screen chat and the MiniAGI Dashboard,
             honest self-evaluation, durable plans for multi-turn work, service connectors, and background
             autonomy via <code>miniagi watch</code>. MiniAGI is open source and MIT licensed.
           </p>
@@ -327,7 +328,7 @@
         </div>
         <div class="about-stats">
           <div class="stat">
-            <div class="stat-number">v4.3.0</div>
+            <div class="stat-number">v4.4.0</div>
             <div class="stat-label">Latest release</div>
           </div>
           <div class="stat">

@@ -1,4 +1,4 @@
-//! Full-screen terminal dashboard for MiniAGI.
+//! The MiniAGI Dashboard: a full-screen terminal dashboard.
 //!
 //! The dashboard is intentionally read-only. It reads the same stores as the
 //! agent and renders them in a live, keyboard-driven view. No provider request
@@ -267,7 +267,7 @@ impl Dashboard {
         lines.push(format!(
             "┌{}┐",
             fit(
-                &format!("─ MiniAGI {} ", self.version),
+                &format!("─ MiniAGI Dashboard {} ", self.version),
                 width.saturating_sub(2)
             )
         ));
@@ -289,7 +289,7 @@ impl Dashboard {
 
     fn top_border(&self, width: usize) -> String {
         let inner = width.saturating_sub(2);
-        let title = format!(" MiniAGI {} ", self.version);
+        let title = format!(" MiniAGI Dashboard {} ", self.version);
         let left = format!("─{}", self.paint("1;36", &title));
         let clock = chrono::Local::now().format("%a %d %b %H:%M:%S").to_string();
         let right = format!(" {} ─", self.paint("2", &clock));
@@ -297,7 +297,10 @@ impl Dashboard {
         if used < inner {
             format!("┌{}{}{}┐", left, "─".repeat(inner - used), right)
         } else {
-            format!("┌{}┐", fit(&format!("─ MiniAGI {} ", self.version), inner))
+            format!(
+                "┌{}┐",
+                fit(&format!("─ MiniAGI Dashboard {} ", self.version), inner)
+            )
         }
     }
 
@@ -1260,7 +1263,7 @@ mod tests {
 
     fn temp_home() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "miniagi-tui-{}-{}",
+            "miniagi-dashboard-{}-{}",
             std::process::id(),
             crate::utils::random_u32()
         ));
@@ -1298,6 +1301,7 @@ mod tests {
         assert_eq!(frame.len(), 30);
         assert!(frame.iter().all(|line| visible_width(line) <= 100));
         assert!(frame[0].starts_with('┌'));
+        assert!(frame[0].contains("MiniAGI Dashboard"), "{}", frame[0]);
         assert!(frame[29].starts_with('└'));
 
         assert!(dashboard.handle_key(Key::Char('3')));
