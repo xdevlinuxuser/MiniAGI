@@ -81,7 +81,7 @@ the precompiled binary to `~/.local/bin`:
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v5.0.0` or change the destination with
+Pin a version with `MINIAGI_VERSION=v5.1.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
 
 ### Update
@@ -91,7 +91,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.0.0
+miniagi update --version v5.1.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
