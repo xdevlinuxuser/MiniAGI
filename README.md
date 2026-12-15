@@ -81,7 +81,7 @@ the precompiled binary to `~/.local/bin`:
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v5.1.0` or change the destination with
+Pin a version with `MINIAGI_VERSION=v5.2.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
 
 ### Update
@@ -91,7 +91,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.1.0
+miniagi update --version v5.2.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -358,7 +358,9 @@ miniagi web --continue           # resume the newest session
 
 The page shows the provider, model, permission mode, token usage, and recent sessions. Tool
 calls appear as they happen, their output is collapsible, and agent events stream over
-Server-Sent Events while the model works. In `ask` mode, permission prompts appear in the
+Server-Sent Events while the model works. Answers render as full Markdown — tables,
+highlighted code blocks, and charts built from JSON or Mermaid (`pie` / `xychart-beta`)
+fenced blocks. In `ask` mode, permission prompts appear in the
 browser with **Allow once**, **Always allow**, and **Deny**; pressing **Stop** also denies a
 prompt that is waiting.
 

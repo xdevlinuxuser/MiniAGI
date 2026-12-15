@@ -319,6 +319,7 @@ pre {
 /* ---------- main ---------- */
 
 .main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1166,6 +1167,233 @@ kbd {
   animation: rise 0.2s ease both;
 }
 
+/* ---------- message actions, charts, jump button ---------- */
+
+.msg-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: min(760px, calc(100% - 44px));
+  display: flex;
+  flex-direction: column;
+}
+
+.message.assistant .bubble {
+  max-width: 100%;
+}
+
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-left: 2px;
+  opacity: 0.5;
+  transition: opacity 0.16s ease;
+}
+
+.message:hover .msg-actions,
+.msg-actions:focus-within {
+  opacity: 1;
+}
+
+.msg-time {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.msg-copy {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.msg-copy:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.bubble pre {
+  position: relative;
+}
+
+.copy-code {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.16s ease, color 0.16s ease;
+}
+
+.bubble pre:hover .copy-code,
+.copy-code:focus-visible {
+  opacity: 1;
+}
+
+.copy-code:hover {
+  color: var(--text);
+}
+
+.bubble img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.tok-kw { color: #c4b5fd; }
+.tok-str { color: #86efac; }
+.tok-num { color: #fbbf24; }
+.tok-com { color: #64748b; font-style: italic; }
+
+.chart {
+  margin: 0.8em 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.chart figcaption {
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chart-pie {
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.chart-tick {
+  fill: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.chart-label {
+  fill: var(--muted);
+  font-family: var(--sans);
+  font-size: 11px;
+}
+
+.chart-value {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chart-legend {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.chart-dot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+}
+
+.chart-legend-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-legend b {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.session-search {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+  background: rgba(11, 12, 16, 0.45);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.session-search::placeholder {
+  color: var(--dim);
+}
+
+.session-search:focus {
+  border-color: var(--accent);
+}
+
+.suggestions button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.sugg-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.jump-bottom {
+  position: absolute;
+  right: 22px;
+  bottom: 124px;
+  z-index: 6;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.8);
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.jump-bottom:hover {
+  background: var(--accent);
+  transform: translateY(-1px);
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
@@ -1206,6 +1434,11 @@ kbd {
   .session-meta,
   .composer-hint span:first-child {
     display: none;
+  }
+
+  .jump-bottom {
+    right: 16px;
+    bottom: 108px;
   }
 }
 

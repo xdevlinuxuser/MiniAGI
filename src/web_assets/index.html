@@ -37,6 +37,7 @@
 
       <section class="panel sessions">
         <div class="panel-label">Recent sessions</div>
+        <input class="session-search" id="sessionSearch" type="search" placeholder="Filter sessions…" aria-label="Filter sessions" autocomplete="off" spellcheck="false" />
         <div class="session-list" id="sessionList">
           <p class="muted">No saved sessions yet.</p>
         </div>
@@ -77,13 +78,15 @@
             or point it at a repository.
           </p>
           <div class="suggestions">
-            <button data-prompt="Profile this machine and save what you learned">Profile this machine</button>
-            <button data-prompt="Find the largest files in my home directory and explain what can be cleaned up">Find large files</button>
-            <button data-prompt="Summarize this repository: its purpose, structure, and how to build it">Summarize this repo</button>
-            <button data-prompt="Check the health of this system: disk, memory, CPU, services, and network">Check system health</button>
+            <button data-prompt="Profile this machine and save what you learned"><span class="sugg-icon" aria-hidden="true">🖥️</span> Profile this machine</button>
+            <button data-prompt="Find the largest files in my home directory and explain what can be cleaned up"><span class="sugg-icon" aria-hidden="true">📁</span> Find large files</button>
+            <button data-prompt="Summarize this repository: its purpose, structure, and how to build it"><span class="sugg-icon" aria-hidden="true">📦</span> Summarize this repo</button>
+            <button data-prompt="Check the health of this system: disk, memory, CPU, services, and network"><span class="sugg-icon" aria-hidden="true">🩺</span> Check system health</button>
           </div>
         </div>
       </section>
+
+      <button class="jump-bottom" id="jumpBottom" hidden>↓ Latest</button>
 
       <div class="composer-wrap">
         <form class="composer" id="composer" autocomplete="off">

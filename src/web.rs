@@ -36,7 +36,7 @@ const APP_CSS: &str = include_str!("web_assets/app.css");
 const APP_JS: &str = include_str!("web_assets/app.js");
 const FAVICON_SVG: &str = include_str!("web_assets/favicon.svg");
 
-const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Debug, Clone)]
 pub struct WebConfig {
@@ -730,12 +730,14 @@ fn messages_json(session: &Session) -> Value {
             "user" => messages.push(json!({
                 "role": "user",
                 "content": message.content,
+                "ts": message.ts,
             })),
             "assistant" => {
                 if !message.content.trim().is_empty() {
                     messages.push(json!({
                         "role": "assistant",
                         "content": message.content,
+                        "ts": message.ts,
                     }));
                 }
                 for call in &message.tool_calls {
@@ -752,6 +754,7 @@ fn messages_json(session: &Session) -> Value {
                 "name": message.name.clone().unwrap_or_else(|| "tool".to_string()),
                 "content": truncate(&message.content, 4000),
                 "ok": !message.content.starts_with("Error:"),
+                "ts": message.ts,
             })),
             _ => {}
         }

@@ -13,6 +13,11 @@ const state = {
   toolCards: [],
   hadAssistant: false,
   currentSessionId: null,
+  sessionsCache: [],
+  sessionFilter: "",
+  busyTimer: null,
+  busyStart: 0,
+  statusLabel: "Ready",
 };
 
 const el = {};
@@ -42,6 +47,8 @@ function cacheDom() {
   el.menuButton = document.getElementById("menuButton");
   el.newChat = document.getElementById("newChat");
   el.sessionList = document.getElementById("sessionList");
+  el.sessionSearch = document.getElementById("sessionSearch");
+  el.jumpBottom = document.getElementById("jumpBottom");
   el.providerName = document.getElementById("providerName");
   el.modelName = document.getElementById("modelName");
   el.modeName = document.getElementById("modeName");
@@ -125,8 +132,30 @@ function bindEvents() {
     }
   });
 
+  el.sessionSearch.addEventListener("input", () => {
+    state.sessionFilter = el.sessionSearch.value;
+    renderSessions();
+  });
+
+  el.messages.addEventListener("scroll", updateJump, { passive: true });
+  el.jumpBottom.addEventListener("click", () => scrollBottom(true));
+
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeSidebar();
+    if (event.key === "Escape") {
+      closeSidebar();
+      return;
+    }
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      newChat();
+      return;
+    }
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") {
+      event.preventDefault();
+      el.input.focus();
+    }
   });
 }
 
@@ -226,12 +255,31 @@ function applyStatus(data) {
 
 async function loadSessions() {
   const data = await (await api("/api/sessions")).json();
-  const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+  state.sessionsCache = Array.isArray(data.sessions) ? data.sessions : [];
+  renderSessions();
+}
+
+function renderSessions() {
+  const filter = (state.sessionFilter || "").trim().toLowerCase();
+  const sessions = state.sessionsCache.filter(
+    (session) =>
+      !filter ||
+      `${session.title || ""} ${session.provider || ""} ${session.id || ""}`
+        .toLowerCase()
+        .includes(filter)
+  );
   el.sessionList.innerHTML = "";
-  if (!sessions.length) {
+  if (!state.sessionsCache.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
     empty.textContent = "No saved sessions yet.";
+    el.sessionList.append(empty);
+    return;
+  }
+  if (!sessions.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No sessions match the filter.";
     el.sessionList.append(empty);
     return;
   }
@@ -470,15 +518,44 @@ async function stopRun() {
 
 function setBusy(busy, label) {
   state.busy = busy;
+  state.statusLabel = label || (busy ? "Working…" : "Ready");
   el.sendButton.disabled = busy;
   el.stopButton.hidden = !busy;
   el.stopButton.disabled = !busy;
   el.statusDot.classList.toggle("busy", busy);
-  el.statusText.textContent = label || (busy ? "Working…" : "Ready");
+  if (busy) startBusyTimer();
+  else stopBusyTimer();
+  el.statusText.textContent = state.statusLabel;
 }
 
 function setStatus(text) {
-  el.statusText.textContent = text;
+  state.statusLabel = text;
+  el.statusText.textContent =
+    state.busy && !state.pendingPermissionId ? busyLabel(text) : text;
+}
+
+function busyLabel(text) {
+  const seconds = state.busyStart
+    ? Math.floor((Date.now() - state.busyStart) / 1000)
+    : 0;
+  return seconds > 0 ? `${text} · ${seconds}s` : text;
+}
+
+function startBusyTimer() {
+  stopBusyTimer();
+  state.busyStart = Date.now();
+  state.busyTimer = setInterval(() => {
+    if (!state.busy || state.pendingPermissionId) return;
+    el.statusText.textContent = busyLabel(state.statusLabel);
+  }, 1000);
+}
+
+function stopBusyTimer() {
+  if (state.busyTimer) {
+    clearInterval(state.busyTimer);
+    state.busyTimer = null;
+  }
+  state.busyStart = 0;
 }
 
 function createTurn() {
@@ -501,17 +578,71 @@ function userRow(text) {
   return row;
 }
 
-function assistantRow(text) {
+function assistantRow(text, ts) {
   const row = document.createElement("div");
   row.className = "message assistant";
   const avatar = document.createElement("div");
   avatar.className = "avatar";
   avatar.textContent = "M";
+  const body = document.createElement("div");
+  body.className = "msg-body";
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.innerHTML = renderMarkdown(text);
-  row.append(avatar, bubble);
+
+  const actions = document.createElement("div");
+  actions.className = "msg-actions";
+  const time = document.createElement("span");
+  time.className = "msg-time";
+  time.textContent = formatTime(ts);
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "msg-copy";
+  copyButton.textContent = "Copy";
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copyButton.textContent = "Copied";
+    } catch {
+      copyButton.textContent = "Failed";
+    }
+    setTimeout(() => {
+      copyButton.textContent = "Copy";
+    }, 1600);
+  });
+  actions.append(time, copyButton);
+  body.append(bubble, actions);
+  row.append(avatar, body);
+
+  bubble.querySelectorAll("pre").forEach((pre) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-code";
+    button.textContent = "Copy";
+    button.addEventListener("click", async () => {
+      const code = pre.querySelector("code");
+      try {
+        await navigator.clipboard.writeText(
+          code ? code.textContent : pre.textContent || ""
+        );
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Failed";
+      }
+      setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1600);
+    });
+    pre.append(button);
+  });
+
   return row;
+}
+
+function formatTime(ts) {
+  const date = ts ? new Date(ts) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 function appendAssistant(text) {
@@ -652,7 +783,7 @@ function renderMessages(messages) {
     if (item.role === "user") {
       el.messages.append(userRow(item.content || ""));
     } else if (item.role === "assistant") {
-      el.messages.append(assistantRow(item.content || ""));
+      el.messages.append(assistantRow(item.content || "", item.ts));
     } else if (item.role === "tool_call") {
       records.push(toolCard(item.name || "tool", item.args || "", el.messages));
     } else if (item.role === "tool") {
@@ -691,6 +822,7 @@ function scrollBottom(force = false) {
   if (force || isNearBottom()) {
     window.requestAnimationFrame(() => {
       el.messages.scrollTop = el.messages.scrollHeight;
+      updateJump();
     });
   }
 }
@@ -699,6 +831,12 @@ function isNearBottom() {
   return (
     el.messages.scrollHeight - el.messages.scrollTop - el.messages.clientHeight < 160
   );
+}
+
+function updateJump() {
+  if (!el.jumpBottom) return;
+  const hasContent = Boolean(el.messages.querySelector(".turn, .message"));
+  el.jumpBottom.hidden = isNearBottom() || !hasContent;
 }
 
 function openSidebar() {
@@ -777,6 +915,10 @@ function renderMarkdown(source) {
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(
+        /!\[([^\]]*)\]\(((?:https?:\/\/|data:|\/)[^\s)]+)\)/g,
+        '<img src="$2" alt="$1" loading="lazy">'
+      )
+      .replace(
         /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
       )
@@ -796,11 +938,17 @@ function renderMarkdown(source) {
     if (fence) {
       const block = fences[Number(fence[1])];
       if (block) {
-        const language = escapeHtml(block.language || "");
-        const code = escapeHtml(block.code.replace(/\n$/, ""));
-        out.push(
-          `<pre><code${language ? ` class="language-${language}"` : ""}>${code}</code></pre>`
-        );
+        const chart = renderChartBlock(block);
+        if (chart) {
+          out.push(chart);
+        } else {
+          const language = escapeHtml(block.language || "");
+          const code = block.code.replace(/\n$/, "");
+          const highlighted = highlightCode(code, block.language || "");
+          out.push(
+            `<pre><code${language ? ` class="language-${language}"` : ""}>${highlighted}</code></pre>`
+          );
+        }
       }
       index += 1;
       continue;
@@ -921,4 +1069,352 @@ function renderMarkdown(source) {
     out.push(`<p>${inline(paragraph.join("<br>"))}</p>`);
   }
   return out.join("");
+}
+
+/* ---------- charts (SVG, no dependencies) ---------- */
+
+const CHART_COLORS = [
+  "#818cf8",
+  "#a78bfa",
+  "#22d3ee",
+  "#34d399",
+  "#fbbf24",
+  "#f87171",
+  "#38bdf8",
+  "#f472b6",
+];
+
+function stripQuotes(value) {
+  const trimmed = String(value || "").trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function splitList(value) {
+  return String(value || "")
+    .split(",")
+    .map((part) => stripQuotes(part))
+    .filter((part) => part !== "");
+}
+
+function truncateText(text, length) {
+  const value = String(text || "");
+  return value.length > length ? `${value.slice(0, Math.max(1, length - 1))}…` : value;
+}
+
+function normalizeChart(type, title, labels, values, unit) {
+  const cleanValues = (values || [])
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value));
+  if (!cleanValues.length) return null;
+  let cleanLabels = (labels || []).map((label) => String(label ?? ""));
+  if (cleanLabels.length < cleanValues.length) {
+    cleanLabels = cleanLabels.concat(
+      Array.from({ length: cleanValues.length - cleanLabels.length }, (_, i) =>
+        String(cleanLabels.length + i + 1)
+      )
+    );
+  }
+  const cleanType = String(type || "bar").toLowerCase();
+  return {
+    type: ["bar", "hbar", "line", "pie", "doughnut"].includes(cleanType) ? cleanType : "bar",
+    title: String(title || ""),
+    labels: cleanLabels.slice(0, cleanValues.length),
+    values: cleanValues,
+    unit: String(unit || ""),
+  };
+}
+
+function renderChartBlock(fence) {
+  const language = (fence.language || "").toLowerCase();
+  const code = fence.code || "";
+  let spec = null;
+  if (language === "chart") {
+    try {
+      spec = normalizeChartFromJson(JSON.parse(code.trim()));
+    } catch {
+      spec = null;
+    }
+  } else if (language === "mermaid") {
+    spec = parseMermaidChart(code);
+  }
+  if (!spec) return null;
+  try {
+    return chartHtml(spec);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeChartFromJson(data) {
+  if (!data || typeof data !== "object") return null;
+  return normalizeChart(
+    data.type || "bar",
+    data.title || "",
+    data.labels || [],
+    data.values || [],
+    data.unit || ""
+  );
+}
+
+function parseMermaidChart(code) {
+  const lines = code
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!lines.length) return null;
+  const first = lines[0].toLowerCase();
+  if (first.startsWith("pie")) {
+    let title = "";
+    const labels = [];
+    const values = [];
+    for (const line of lines.slice(1)) {
+      const titleMatch = line.match(/^title\s+(.+)$/i);
+      if (titleMatch) {
+        title = stripQuotes(titleMatch[1]);
+        continue;
+      }
+      const slice = line.match(/^(?:"([^"]+)"|'([^']+)'|([^:]+?))\s*:\s*([0-9.]+)/);
+      if (slice) {
+        labels.push(slice[1] || slice[2] || slice[3].trim());
+        values.push(parseFloat(slice[4]));
+      }
+    }
+    if (!values.length) return null;
+    return normalizeChart("pie", title, labels, values, "");
+  }
+  if (first.startsWith("xychart")) {
+    let title = "";
+    let labels = [];
+    let bar = null;
+    let lineSeries = null;
+    for (const text of lines) {
+      let match;
+      if ((match = text.match(/^title\s+(.+)$/i))) title = stripQuotes(match[1]);
+      else if ((match = text.match(/^x-axis\s+\[(.*)\]\s*$/i))) labels = splitList(match[1]);
+      else if ((match = text.match(/^bar\s+\[(.*)\]\s*$/i)))
+        bar = splitList(match[1]).map(Number);
+      else if ((match = text.match(/^line\s+\[(.*)\]\s*$/i)))
+        lineSeries = splitList(match[1]).map(Number);
+    }
+    if (bar && bar.length) return normalizeChart("bar", title, labels, bar, "");
+    if (lineSeries && lineSeries.length)
+      return normalizeChart("line", title, labels, lineSeries, "");
+    return null;
+  }
+  return null;
+}
+
+function formatChartValue(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+  if (Math.abs(number) >= 1000) {
+    return `${(number / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return Number.isInteger(number) ? String(number) : String(Math.round(number * 10) / 10);
+}
+
+function niceMax(value) {
+  if (!(value > 0)) return 1;
+  const power = Math.pow(10, Math.floor(Math.log10(value)));
+  const normalized = value / power;
+  const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  return nice * power;
+}
+
+function chartHtml(spec) {
+  const title = spec.title ? `<figcaption>${escapeHtml(spec.title)}</figcaption>` : "";
+  let body = "";
+  if (spec.type === "pie" || spec.type === "doughnut") body = pieChartSvg(spec);
+  else if (spec.type === "hbar") body = hbarChartSvg(spec);
+  else if (spec.type === "line") body = axisChartSvg(spec, "line");
+  else body = axisChartSvg(spec, "bar");
+  const legend =
+    spec.type === "pie" || spec.type === "doughnut" ? pieLegendHtml(spec) : "";
+  return `<figure class="chart">${title}${body}${legend}</figure>`;
+}
+
+function axisChartSvg(spec, mode) {
+  const width = 560;
+  const height = 290;
+  const left = 48;
+  const right = 14;
+  const top = 18;
+  const bottom = height - 26;
+  const plotWidth = width - left - right;
+  const plotHeight = bottom - top;
+  const max = niceMax(Math.max(...spec.values, 0));
+  const ticks = 4;
+  let grid = "";
+  for (let i = 0; i <= ticks; i += 1) {
+    const value = (max * i) / ticks;
+    const y = bottom - (value / max) * plotHeight;
+    grid += `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#232838" stroke-width="1"/><text x="${left - 7}" y="${y + 3}" text-anchor="end" class="chart-tick">${formatChartValue(value)}</text>`;
+  }
+  const slot = plotWidth / spec.values.length;
+  let marks = "";
+  spec.values.forEach((value, i) => {
+    const centerX = left + slot * i + slot / 2;
+    if (mode === "bar") {
+      const barHeight = (value / max) * plotHeight;
+      const barWidth = Math.min(46, slot * 0.62);
+      const x = centerX - barWidth / 2;
+      const y = bottom - barHeight;
+      marks += `<rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" rx="5" fill="${CHART_COLORS[i % CHART_COLORS.length]}"/><text x="${centerX}" y="${y - 5}" text-anchor="middle" class="chart-value">${escapeHtml(formatChartValue(value))}</text>`;
+    }
+    marks += `<text x="${centerX}" y="${height - 8}" text-anchor="middle" class="chart-label">${escapeHtml(truncateText(spec.labels[i] || String(i + 1), 14))}</text>`;
+  });
+  let overlay = "";
+  if (mode === "line") {
+    const points = spec.values
+      .map(
+        (value, i) =>
+          `${left + slot * i + slot / 2},${bottom - (value / max) * plotHeight}`
+      )
+      .join(" ");
+    overlay = `<polyline points="${points}" fill="none" stroke="${CHART_COLORS[0]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    spec.values.forEach((value, i) => {
+      const centerX = left + slot * i + slot / 2;
+      const centerY = bottom - (value / max) * plotHeight;
+      overlay += `<circle cx="${centerX}" cy="${centerY}" r="3.5" fill="#0b0c10" stroke="${CHART_COLORS[0]}" stroke-width="2"/><text x="${centerX}" y="${centerY - 8}" text-anchor="middle" class="chart-value">${escapeHtml(formatChartValue(value))}</text>`;
+    });
+  }
+  return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(spec.title || "chart")}">${grid}${overlay}${marks}</svg>`;
+}
+
+function hbarChartSvg(spec) {
+  const width = 560;
+  const labelWidth = 118;
+  const rowHeight = 30;
+  const height = Math.max(150, spec.values.length * rowHeight + 28);
+  const plotWidth = width - labelWidth - 54;
+  const max = niceMax(Math.max(...spec.values, 0));
+  let out = "";
+  spec.values.forEach((value, i) => {
+    const y = 8 + i * rowHeight;
+    const barWidth = Math.max(2, (value / max) * plotWidth);
+    out += `<text x="${labelWidth - 8}" y="${y + 13}" text-anchor="end" class="chart-label">${escapeHtml(truncateText(spec.labels[i] || "", 18))}</text>`;
+    out += `<rect x="${labelWidth}" y="${y}" width="${barWidth}" height="18" rx="5" fill="${CHART_COLORS[i % CHART_COLORS.length]}"/>`;
+    out += `<text x="${labelWidth + barWidth + 6}" y="${y + 13}" class="chart-value">${escapeHtml(formatChartValue(value))}</text>`;
+  });
+  return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(spec.title || "chart")}">${out}</svg>`;
+}
+
+function pieChartSvg(spec) {
+  const total = spec.values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
+  const centerX = 150;
+  const centerY = 120;
+  const radius = 96;
+  const inner = spec.type === "doughnut" ? 54 : 0;
+  let angle = -Math.PI / 2;
+  let paths = "";
+  spec.values.forEach((value, i) => {
+    const fraction = Math.max(0, value) / total;
+    const sweep = fraction * Math.PI * 2;
+    const end = angle + sweep;
+    const color = CHART_COLORS[i % CHART_COLORS.length];
+    if (fraction >= 0.9999) {
+      paths += inner
+        ? `<circle cx="${centerX}" cy="${centerY}" r="${(radius + inner) / 2}" fill="none" stroke="${color}" stroke-width="${radius - inner}"/>`
+        : `<circle cx="${centerX}" cy="${centerY}" r="${radius}" fill="${color}"/>`;
+    } else {
+      const x1 = centerX + radius * Math.cos(angle);
+      const y1 = centerY + radius * Math.sin(angle);
+      const x2 = centerX + radius * Math.cos(end);
+      const y2 = centerY + radius * Math.sin(end);
+      const large = sweep > Math.PI ? 1 : 0;
+      let path;
+      if (inner) {
+        const innerX2 = centerX + inner * Math.cos(end);
+        const innerY2 = centerY + inner * Math.sin(end);
+        const innerX1 = centerX + inner * Math.cos(angle);
+        const innerY1 = centerY + inner * Math.sin(angle);
+        path = `M ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} L ${innerX2} ${innerY2} A ${inner} ${inner} 0 ${large} 0 ${innerX1} ${innerY1} Z`;
+      } else {
+        path = `M ${centerX} ${centerY} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`;
+      }
+      paths += `<path d="${path}" fill="${color}"/>`;
+    }
+    angle = end;
+  });
+  return `<svg class="chart-svg chart-pie" viewBox="0 0 300 240" role="img" aria-label="${escapeHtml(spec.title || "chart")}">${paths}</svg>`;
+}
+
+function pieLegendHtml(spec) {
+  const total = spec.values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
+  const items = spec.values
+    .map((value, i) => {
+      const percent = Math.round((Math.max(0, value) / total) * 100);
+      const unit = spec.unit ? ` ${escapeHtml(spec.unit)}` : "";
+      return `<li><span class="chart-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span><span class="chart-legend-label">${escapeHtml(spec.labels[i] || "")}</span><b>${escapeHtml(formatChartValue(value))}${unit} · ${percent}%</b></li>`;
+    })
+    .join("");
+  return `<ul class="chart-legend">${items}</ul>`;
+}
+
+/* ---------- code highlighting (lightweight, dependency-free) ---------- */
+
+const KEYWORD_SETS = {
+  bash: "if then else elif fi for while until do done case esac function echo export local readonly declare return exit set shift trap in".split(" "),
+  rust: "fn let mut pub struct enum impl trait for in if else match return use mod const static async await move ref type where crate super self loop while break continue".split(" "),
+  javascript:
+    "const let var function return if else for while new class import export from await async typeof instanceof in of switch case break continue throw try catch finally delete yield void do".split(" "),
+  typescript:
+    "const let var function return if else for while new class import export from await async typeof instanceof in of switch case break continue throw try catch finally interface type enum implements readonly public private protected abstract as keyof".split(" "),
+  python:
+    "def return if elif else for while import from class try except finally with as pass break continue lambda True False None and or not in is raise yield async await".split(" "),
+  go: "func var const type struct interface map chan go defer return if else for range switch case break continue select package import".split(" "),
+  sql: "select from where insert into values update delete join on group by order limit offset as and or not null create table primary key".split(" "),
+};
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function keywordSetFor(language) {
+  const lang = (language || "").toLowerCase();
+  const aliases = {
+    js: "javascript",
+    ts: "typescript",
+    sh: "bash",
+    zsh: "bash",
+    py: "python",
+    rs: "rust",
+    golang: "go",
+  };
+  return KEYWORD_SETS[aliases[lang] || lang] || [];
+}
+
+function highlightCode(code, language) {
+  const keywords = keywordSetFor(language);
+  const stringsAndComments =
+    '("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`)|(//.*$|#.*$)';
+  const source = keywords.length
+    ? `${stringsAndComments}|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b(?:${keywords.map(escapeRegExp).join("|")})\\b)`
+    : `${stringsAndComments}|(\\b\\d+(?:\\.\\d+)?\\b)`;
+  const regex = new RegExp(source, "gm");
+  let html = "";
+  let last = 0;
+  let match;
+  while ((match = regex.exec(code)) !== null) {
+    html += escapeHtml(code.slice(last, match.index));
+    const className = match[1]
+      ? "tok-str"
+      : match[2]
+        ? "tok-com"
+        : match[3]
+          ? "tok-num"
+          : "tok-kw";
+    html += `<span class="${className}">${escapeHtml(match[0])}</span>`;
+    last = match.index + match[0].length;
+    if (match[0].length === 0) regex.lastIndex += 1;
+  }
+  html += escapeHtml(code.slice(last));
+  return html;
 }
