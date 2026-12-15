@@ -775,10 +775,17 @@ function renderMarkdown(source) {
       .replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`)
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+      .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(
         /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
-      );
+      )
+      .replace(/(?<!href=")(?<!">)(https?:\/\/[^\s<"]+)/g, (url) => {
+        const match = url.match(/^(.*?)([.,;:!?)]*)$/);
+        const clean = match[1];
+        const trailing = match[2] || "";
+        return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${trailing}`;
+      });
 
   const lines = text.split("\n");
   const out = [];
@@ -802,11 +809,63 @@ function renderMarkdown(source) {
       index += 1;
       continue;
     }
-    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      out.push("<hr>");
+      index += 1;
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const level = heading[1].length;
       out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
       index += 1;
+      continue;
+    }
+    if (
+      line.includes("|") &&
+      index + 1 < lines.length &&
+      /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[index + 1]) &&
+      lines[index + 1].includes("-")
+    ) {
+      const splitRow = (row) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      const header = splitRow(line);
+      const aligns = splitRow(lines[index + 1]).map((cell) => {
+        if (cell.startsWith(":") && cell.endsWith(":")) return "center";
+        if (cell.endsWith(":")) return "right";
+        return "left";
+      });
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].trim() && lines[index].includes("|")) {
+        rows.push(splitRow(lines[index]));
+        index += 1;
+      }
+      const headCells = header
+        .map(
+          (cell, cellIndex) =>
+            `<th style="text-align:${aligns[cellIndex] || "left"}">${inline(cell)}</th>`
+        )
+        .join("");
+      const bodyRows = rows
+        .map(
+          (row) =>
+            `<tr>${row
+              .map(
+                (cell, cellIndex) =>
+                  `<td style="text-align:${aligns[cellIndex] || "left"}">${inline(cell)}</td>`
+              )
+              .join("")}</tr>`
+        )
+        .join("");
+      out.push(
+        `<table><thead><tr>${headCells}</tr></thead>${bodyRows ? `<tbody>${bodyRows}</tbody>` : ""}</table>`
+      );
       continue;
     }
     if (/^>\s?/.test(line)) {
@@ -821,7 +880,16 @@ function renderMarkdown(source) {
     if (/^\s*[-*+]\s+/.test(line)) {
       const items = [];
       while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
-        items.push(`<li>${inline(lines[index].replace(/^\s*[-*+]\s+/, ""))}</li>`);
+        const raw = lines[index].replace(/^\s*[-*+]\s+/, "");
+        const task = raw.match(/^\[( |x|X)\]\s+(.*)$/);
+        if (task) {
+          const checked = task[1].toLowerCase() === "x" ? " checked" : "";
+          items.push(
+            `<li class="task"><input type="checkbox" disabled${checked}> ${inline(task[2])}</li>`
+          );
+        } else {
+          items.push(`<li>${inline(raw)}</li>`);
+        }
         index += 1;
       }
       out.push(`<ul>${items.join("")}</ul>`);
@@ -840,9 +908,10 @@ function renderMarkdown(source) {
     while (
       index < lines.length &&
       lines[index].trim() &&
+      !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index]) &&
       !/^\s*[-*+]\s+/.test(lines[index]) &&
       !/^\s*\d+[.)]\s+/.test(lines[index]) &&
-      !/^(#{1,3})\s+/.test(lines[index]) &&
+      !/^(#{1,6})\s+/.test(lines[index]) &&
       !/^>\s?/.test(lines[index]) &&
       !/^\u0000FENCE\d+\u0000$/.test(lines[index])
     ) {
