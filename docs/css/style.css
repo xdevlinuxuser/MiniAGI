@@ -720,7 +720,7 @@ kbd {
   justify-content: space-between;
   gap: 6px;
   font-size: 0.54rem;
-  color: var(--dim);
+  color: var(--text-muted);
 }
 
 .web-runtime b {
@@ -732,7 +732,7 @@ kbd {
 
 .web-recent-label {
   margin-top: 2px;
-  color: var(--dim);
+  color: var(--text-muted);
   font-size: 0.46rem;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -765,7 +765,7 @@ kbd {
 }
 
 .web-recent span {
-  color: var(--dim);
+  color: var(--text-muted);
   font-size: 0.46rem;
 }
 
@@ -853,7 +853,7 @@ kbd {
 
 .web-tool code {
   overflow: hidden;
-  color: var(--dim);
+  color: var(--text-muted);
   font-size: 0.52rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -877,10 +877,10 @@ kbd {
   gap: 8px;
   margin: 0 14px 14px;
   padding: 8px 9px 8px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: #12141d;
-  color: var(--dim);
+  color: var(--text-muted);
   font-size: 0.6rem;
 }
 
