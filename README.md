@@ -51,7 +51,10 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   runtime, sessions, connectors, skills, goals, plans, triggers, tools, memories, and
   lessons. It is read-only, makes no model request, and falls back to a static frame when
   output is piped. (Renamed from `miniagi tui` in v4.4.0; the old name still works.)
-- **Small and legible.** Around 27k lines of straightforward Rust across 32 top-level modules.
+- **MiniAGI Web.** `miniagi web` serves the same agent as a local browser chat, with
+  streaming tool calls, session history, and in-page permission prompts. The UI is
+  embedded in the binary, so there is no Node runtime, asset build, or cloud service.
+- **Small and legible.** Around 30k lines of straightforward Rust across 33 top-level modules.
 - **Provider agnostic.** Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, Groq, Mistral, Together, Cerebras, Perplexity,
   Cohere, GitHub Models, DeepSeek, Qwen, Kimi, Z.AI, MiniMax, Kilo Code,
@@ -78,7 +81,7 @@ the precompiled binary to `~/.local/bin`:
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v2.0.0` or change the destination with
+Pin a version with `MINIAGI_VERSION=v5.0.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
 
 ### Update
@@ -88,7 +91,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v3.2.0
+miniagi update --version v5.0.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -250,6 +253,9 @@ miniagi run - < prompt.md       # read the prompt from stdin
 miniagi chat --continue         # resume the latest session
 miniagi chat --session <id>     # resume a specific session
 miniagi dashboard               # full-screen MiniAGI Dashboard (read-only)
+miniagi web                     # browser chat at http://127.0.0.1:8787
+miniagi web --open              # start and open your browser
+miniagi web --continue          # resume the newest session in the browser
 
 miniagi tools                   # list all tools
 miniagi update --check          # is a newer release available?
@@ -335,6 +341,36 @@ triggers), **Tools** (built-in and custom), and **Knowledge** (memories and less
 Data refreshes every three seconds by default; change that with `miniagi dashboard --refresh 10`.
 If stdin or stdout is not a terminal, the command prints one static frame instead of
 entering raw mode.
+
+### MiniAGI Web
+
+`miniagi web` serves the same agent as a local browser chat. The server, page, styles, and
+client script are compiled into the binary, so there is no Node runtime, frontend build, or
+cloud relay:
+
+```bash
+miniagi web                      # http://127.0.0.1:8787
+miniagi web --open               # start and open your browser
+miniagi web --port 9000          # choose another port
+miniagi web --bind 0.0.0.0       # reachable on your LAN; token required
+miniagi web --continue           # resume the newest session
+```
+
+The page shows the provider, model, permission mode, token usage, and recent sessions. Tool
+calls appear as they happen, their output is collapsible, and agent events stream over
+Server-Sent Events while the model works. In `ask` mode, permission prompts appear in the
+browser with **Allow once**, **Always allow**, and **Deny**; pressing **Stop** also denies a
+prompt that is waiting.
+
+Every run generates a random 64-character access token unless you pass `--token` or set
+`MINIAGI_WEB_TOKEN`. The startup URL includes it, the page stores it, and API requests
+require it as a header or cookie. The server binds to loopback by default and rejects
+cross-origin requests. Treat `--bind 0.0.0.0` as exposing a powerful agent: only use it on a
+trusted network.
+
+Web sessions are ordinary sessions in `~/.miniagi/sessions/`, so work started in the
+browser can be resumed with `miniagi chat --continue`, and vice versa. Slash commands remain
+terminal-only.
 
 ### Default skills
 
@@ -642,6 +678,8 @@ src/
   utils.rs        atomic writes, JSONL, paths, truncation, tokenization
   ui.rs           terminal output and event rendering
   dashboard.rs    full-screen read-only dashboard (alternate screen, raw keys)
+  web.rs          MiniAGI Web server: token auth, SSE events, session API
+  web_assets/     embedded browser UI (HTML, CSS, JS, favicon)
 tests/agent.rs    integration tests for the loop, tools, permissions, persistence
 ```
 

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0c10" />
+  <meta name="description" content="MiniAGI Web — the MiniAGI agent in your browser." />
+  <title>MiniAGI Web</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Runtime and sessions">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">M</div>
+        <div class="brand-copy">
+          <strong>MiniAGI</strong>
+          <span>Web</span>
+        </div>
+        <button class="icon-button sidebar-close" id="sidebarClose" aria-label="Close sidebar">×</button>
+      </div>
+
+      <button class="new-chat" id="newChat">
+        <span aria-hidden="true">+</span> New chat
+      </button>
+
+      <section class="panel runtime">
+        <div class="panel-label">Runtime</div>
+        <dl class="stats">
+          <div><dt>Provider</dt><dd id="providerName">—</dd></div>
+          <div><dt>Model</dt><dd id="modelName">—</dd></div>
+          <div><dt>Mode</dt><dd id="modeName">—</dd></div>
+          <div><dt>Tokens</dt><dd id="tokenTotal">0</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel sessions">
+        <div class="panel-label">Recent sessions</div>
+        <div class="session-list" id="sessionList">
+          <p class="muted">No saved sessions yet.</p>
+        </div>
+      </section>
+
+      <div class="sidebar-footer">
+        <span id="version">MiniAGI Web</span>
+        <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </aside>
+
+    <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-button menu" id="menuButton" aria-label="Open sidebar">☰</button>
+        <div class="session-heading">
+          <h1 id="sessionTitle">New conversation</h1>
+          <p class="session-sub">
+            <span class="status-dot" id="statusDot" aria-hidden="true"></span>
+            <span id="statusText">Ready</span>
+            <span class="sep">·</span>
+            <span id="sessionMeta">local agent</span>
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <button class="button ghost stop" id="stopButton" hidden>Stop</button>
+          <span class="mode-pill" id="modePill">full</span>
+        </div>
+      </header>
+
+      <section class="messages" id="messages" aria-live="polite" aria-label="Conversation">
+        <div class="welcome" id="welcome">
+          <div class="welcome-mark" aria-hidden="true">M</div>
+          <h2>What should MiniAGI do?</h2>
+          <p>
+            Your agent has real access to this machine. Ask a question, give it a task,
+            or point it at a repository.
+          </p>
+          <div class="suggestions">
+            <button data-prompt="Profile this machine and save what you learned">Profile this machine</button>
+            <button data-prompt="Find the largest files in my home directory and explain what can be cleaned up">Find large files</button>
+            <button data-prompt="Summarize this repository: its purpose, structure, and how to build it">Summarize this repo</button>
+            <button data-prompt="Check the health of this system: disk, memory, CPU, services, and network">Check system health</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="composer-wrap">
+        <form class="composer" id="composer" autocomplete="off">
+          <textarea id="input" rows="1" placeholder="Ask MiniAGI anything…" aria-label="Message MiniAGI"></textarea>
+          <button class="send" id="sendButton" type="submit" aria-label="Send message">
+            <span aria-hidden="true">↑</span>
+          </button>
+        </form>
+        <div class="composer-hint">
+          <span><kbd>Enter</kbd> send <span class="dot-sep">·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
+          <span id="tokenHint">0 tokens</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="permissionModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="permissionTitle">
+      <div class="modal-kicker" id="permissionKicker">Permission required</div>
+      <h2 id="permissionTitle">Allow this tool?</h2>
+      <p class="modal-sub" id="permissionSub">MiniAGI wants to run a tool on this machine.</p>
+      <pre class="modal-code" id="permissionDescription"></pre>
+      <div class="modal-actions">
+        <button class="button ghost" id="denyPermission">Deny</button>
+        <button class="button secondary" id="alwaysPermission">Always allow</button>
+        <button class="button primary" id="allowPermission">Allow once</button>
+      </div>
+      <p class="modal-note">Permission requests expire after ten minutes.</p>
+    </div>
+  </div>
+
+  <div class="unlock" id="unlock" hidden>
+    <form class="unlock-card" id="unlockForm">
+      <div class="welcome-mark" aria-hidden="true">M</div>
+      <h2>Connect to MiniAGI Web</h2>
+      <p>Paste the access token printed by <code>miniagi web</code>.</p>
+      <input id="tokenInput" type="password" placeholder="Access token" autocomplete="off" spellcheck="false" />
+      <button class="button primary" type="submit">Connect</button>
+      <p class="unlock-error" id="unlockError" hidden></p>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
