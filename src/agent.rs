@@ -470,10 +470,12 @@ fn complete_cancellable(
 ) -> Result<LlmResponse> {
     interrupt::check()?;
     if !interrupt::active() {
-        return app.provider.complete(system, messages, schemas, max_tokens);
+        return app
+            .provider_arc()
+            .complete(system, messages, schemas, max_tokens);
     }
 
-    let provider = app.provider.clone();
+    let provider = app.provider_arc();
     let system = system.to_string();
     let messages = messages.to_vec();
     let schemas = schemas.to_vec();

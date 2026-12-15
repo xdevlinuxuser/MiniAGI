@@ -2048,7 +2048,7 @@ fn current_model_for(
 }
 
 fn provider_def_for(app: &App) -> Option<&'static providers::ProviderDef> {
-    providers::find(app.provider.name()).or_else(|| providers::find(&app.config.provider))
+    providers::find(&app.provider_name()).or_else(|| providers::find(&app.config.provider))
 }
 
 /// Print a detailed view of a provider and its models.

@@ -447,7 +447,7 @@ fn check_triggers() -> Check {
 fn check_provider(app: &App) -> Check {
     let label = app.provider_label();
     let model = app.model();
-    if app.provider.name() == "mock" {
+    if app.provider_name() == "mock" {
         return Check {
             name: "provider".to_string(),
             ok: true,
@@ -540,7 +540,7 @@ fn check_plan_integrity(app: &App) -> Check {
 
 fn check_ping(app: &App) -> Check {
     let result = app
-        .provider
+        .provider_arc()
         .complete(
             "You are a health check. Reply with exactly OK.",
             &[Message::user("Reply with OK.")],

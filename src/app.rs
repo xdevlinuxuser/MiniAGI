@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::config::Config;
 use crate::goals::GoalsStore;
@@ -23,7 +23,7 @@ pub struct App {
     pub skills: Arc<SkillStore>,
     pub goals: Arc<GoalsStore>,
     pub permissions: Arc<PermissionManager>,
-    pub provider: Arc<dyn Provider>,
+    pub provider: RwLock<Arc<dyn Provider>>,
     pub tools: ToolRegistry,
     pub sessions: SessionStore,
     pub world: Arc<WorldModel>,
@@ -58,7 +58,7 @@ impl App {
             skills,
             goals,
             permissions,
-            provider,
+            provider: RwLock::new(provider),
             tools,
             sessions,
             world,
@@ -75,15 +75,27 @@ impl App {
         *self.cwd.lock().unwrap() = path.to_path_buf();
     }
 
+    pub fn provider_arc(&self) -> Arc<dyn Provider> {
+        self.provider.read().unwrap().clone()
+    }
+
+    pub fn set_provider(&self, provider: Arc<dyn Provider>) {
+        *self.provider.write().unwrap() = provider;
+    }
+
+    pub fn provider_name(&self) -> String {
+        self.provider.read().unwrap().name().to_string()
+    }
+
     pub fn provider_label(&self) -> String {
-        self.provider.label()
+        self.provider_arc().label()
     }
 
     pub fn model(&self) -> String {
-        self.provider.model().to_string()
+        self.provider_arc().model().to_string()
     }
 
     pub fn permission_mode(&self) -> String {
-        self.permissions.mode.clone()
+        self.permissions.mode()
     }
 }

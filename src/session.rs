@@ -339,25 +339,44 @@ impl SessionStore {
         metas
     }
 
-    pub fn load(&self, id: &str) -> io::Result<Session> {
+    /// Resolve a session id (or unique prefix) to its directory.
+    pub fn resolve_dir(&self, id: &str) -> io::Result<PathBuf> {
+        if id.trim().is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid session id '{id}'"),
+            ));
+        }
         let exact = self.sessions_dir().join(id);
-        let dir = if exact.is_dir() {
-            exact
-        } else {
-            let mut found = None;
-            if let Ok(entries) = fs::read_dir(self.sessions_dir()) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with(id) && entry.path().is_dir() {
-                        found = Some(entry.path());
-                        break;
-                    }
+        if exact.is_dir() {
+            return Ok(exact);
+        }
+        if let Ok(entries) = fs::read_dir(self.sessions_dir()) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with(id) && entry.path().is_dir() {
+                    return Ok(entry.path());
                 }
             }
-            found.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, format!("session '{id}' not found"))
-            })?
-        };
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("session '{id}' not found"),
+        ))
+    }
+
+    /// Permanently remove a session directory. Returns its meta so callers
+    /// can clean up the human-readable transcript too.
+    pub fn delete(&self, id: &str) -> io::Result<SessionMeta> {
+        let dir = self.resolve_dir(id)?;
+        let meta_text = fs::read_to_string(dir.join("meta.json"))?;
+        let meta: SessionMeta = serde_json::from_str(&meta_text)?;
+        fs::remove_dir_all(&dir)?;
+        Ok(meta)
+    }
+
+    pub fn load(&self, id: &str) -> io::Result<Session> {
+        let dir = self.resolve_dir(id)?;
         let meta_text = fs::read_to_string(dir.join("meta.json"))?;
         let meta: SessionMeta = serde_json::from_str(&meta_text)?;
         let messages = read_jsonl::<Message>(&dir.join("messages.jsonl"));

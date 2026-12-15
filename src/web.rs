@@ -16,11 +16,11 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::agent::{Agent, Event};
 use crate::app::App;
@@ -141,6 +141,10 @@ struct WebState {
     run_lock: Mutex<()>,
     busy: AtomicBool,
     reflect: bool,
+    started: Instant,
+    runs: AtomicU64,
+    cancellations: AtomicU64,
+    base_url: Mutex<Option<String>>,
 }
 
 enum WebEvent {
@@ -249,6 +253,7 @@ pub fn run(app: Arc<App>, ui: UI, hooks: WebHooks, config: WebConfig) -> Result<
             .create("web", &app.provider_label(), &app.model())?
     };
 
+    let base_url = app.config.base_url.clone();
     let state = Arc::new(WebState {
         app,
         hooks,
@@ -257,6 +262,10 @@ pub fn run(app: Arc<App>, ui: UI, hooks: WebHooks, config: WebConfig) -> Result<
         run_lock: Mutex::new(()),
         busy: AtomicBool::new(false),
         reflect: config.reflect,
+        started: Instant::now(),
+        runs: AtomicU64::new(0),
+        cancellations: AtomicU64::new(0),
+        base_url: Mutex::new(base_url),
     });
 
     let listener = TcpListener::bind((config.bind.as_str(), config.port)).with_context(|| {
@@ -413,23 +422,45 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<WebState>) -> std::io::R
             if !authorized(&request, state) {
                 return unauthorized(&mut stream);
             }
-            respond_json(&mut stream, 200, &sessions_json(state))
+            respond_json(&mut stream, 200, &sessions_json(state, &request))
         }
+        ("GET", "/api/health") => respond_json(
+            &mut stream,
+            200,
+            &json!({
+                "ok": true,
+                "version": env!("CARGO_PKG_VERSION"),
+                "busy": state.busy.load(Ordering::SeqCst),
+            }),
+        ),
+        ("GET", "/api/providers") => handle_providers(stream, &request, state),
+        ("GET", "/api/tools") => handle_tools(stream, &request, state),
+        ("GET", "/api/export") => handle_export(stream, &request, state),
         ("POST", "/api/chat") => handle_chat(stream, &request, state),
+        ("POST", "/api/retry") => handle_retry(stream, &request, state),
         ("POST", "/api/new") => handle_new(stream, &request, state),
         ("POST", "/api/resume") => handle_resume(stream, &request, state),
+        ("POST", "/api/undo") => handle_undo(stream, &request, state),
+        ("POST", "/api/compact") => handle_compact(stream, &request, state),
+        ("POST", "/api/clear") => handle_clear(stream, &request, state),
+        ("POST", "/api/rename") => handle_rename(stream, &request, state),
+        ("POST", "/api/delete") => handle_delete(stream, &request, state),
+        ("POST", "/api/provider") => handle_provider_switch(stream, &request, state),
+        ("POST", "/api/mode") => handle_mode_switch(stream, &request, state),
         ("POST", "/api/cancel") => handle_cancel(stream, &request, state),
         ("POST", "/api/permission") => handle_permission(stream, &request, state),
         _ => respond_json(&mut stream, 404, &json!({ "error": "not found" })),
     }
 }
 
-fn handle_chat(
-    mut stream: TcpStream,
-    request: &Request,
-    state: &Arc<WebState>,
-) -> std::io::Result<()> {
+enum RunKind {
+    Message(String),
+    Retry,
+}
+
+fn handle_chat(stream: TcpStream, request: &Request, state: &Arc<WebState>) -> std::io::Result<()> {
     if !authorized(request, state) {
+        let mut stream = stream;
         return unauthorized(&mut stream);
     }
     let body = parse_body(request);
@@ -440,9 +471,26 @@ fn handle_chat(
         .trim()
         .to_string();
     if message.is_empty() {
+        let mut stream = stream;
         return respond_json(&mut stream, 400, &json!({ "error": "message is required" }));
     }
+    stream_run(stream, state, RunKind::Message(message))
+}
 
+fn handle_retry(
+    stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        let mut stream = stream;
+        return unauthorized(&mut stream);
+    }
+    stream_run(stream, state, RunKind::Retry)
+}
+
+fn stream_run(mut stream: TcpStream, state: &Arc<WebState>, kind: RunKind) -> std::io::Result<()> {
+    let is_retry = matches!(kind, RunKind::Retry);
     let _run = match try_run_lock(state) {
         Some(guard) => guard,
         None => {
@@ -455,7 +503,9 @@ fn handle_chat(
     };
 
     state.busy.store(true, Ordering::SeqCst);
+    state.runs.fetch_add(1, Ordering::SeqCst);
     let _busy = BusyGuard { state };
+    let started = Instant::now();
     write_sse_headers(&mut stream)?;
 
     let (sender, receiver) = mpsc::channel::<WebEvent>();
@@ -475,9 +525,11 @@ fn handle_chat(
     let _interrupt = InterruptGuard;
 
     let mut session = state.session.lock().unwrap().clone();
-    if session.meta.title == "web" || session.meta.title == "chat" {
-        session.meta.title = message.chars().take(60).collect();
-        let _ = session.save_meta();
+    if let RunKind::Message(message) = &kind {
+        if session.meta.title == "web" || session.meta.title == "chat" {
+            session.meta.title = message.chars().take(60).collect();
+            let _ = session.save_meta();
+        }
     }
     let todos = Arc::new(Mutex::new(session.meta.todos.clone()));
     let mut agent = Agent::new(state.app.clone(), session, todos, 0, state.reflect);
@@ -486,9 +538,20 @@ fn handle_chat(
         let _ = event_sender.send(WebEvent::from_agent(event));
     }));
 
-    let result = std::panic::catch_unwind(AssertUnwindSafe(|| agent.run(&message)))
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("MiniAGI panicked while answering")));
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| match &kind {
+        RunKind::Message(message) => agent.run(message),
+        RunKind::Retry => match agent.retry_last() {
+            Ok(Some(text)) => Ok(text),
+            Ok(None) => Err(anyhow::anyhow!("nothing to retry — send a message first")),
+            Err(error) => Err(error),
+        },
+    }))
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("MiniAGI panicked while answering")));
     let cancelled = interrupt::cancelled();
+    if cancelled {
+        state.cancellations.fetch_add(1, Ordering::SeqCst);
+    }
+    let elapsed_ms = started.elapsed().as_millis() as u64;
 
     let mut session = agent.session().clone();
     let history_error = history::sync(&state.app.home, &mut session)
@@ -500,6 +563,8 @@ fn handle_chat(
     let done = json!({
         "text": result.as_deref().unwrap_or(""),
         "cancelled": cancelled,
+        "retry": is_retry,
+        "elapsed_ms": elapsed_ms,
         "session": session_meta_json(&session),
         "messages": messages_json(&session),
         "usage": &session.meta.usage,
@@ -666,6 +731,453 @@ fn handle_permission(
     }
 }
 
+fn busy_conflict(stream: &mut TcpStream, what: &str) -> std::io::Result<()> {
+    respond_json(
+        stream,
+        409,
+        &json!({ "error": format!("MiniAGI is still answering. Stop it before you {what}.") }),
+    )
+}
+
+fn handle_undo(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let _run = match try_run_lock(state) {
+        Some(guard) => guard,
+        None => return busy_conflict(&mut stream, "undo a turn"),
+    };
+    let session = state.session.lock().unwrap().clone();
+    let todos = Arc::new(Mutex::new(session.meta.todos.clone()));
+    let mut agent = Agent::new(state.app.clone(), session, todos, 0, state.reflect);
+    match agent.undo_last_turn() {
+        Ok(removed) => {
+            let mut session = agent.session().clone();
+            let _ = history::sync(&state.app.home, &mut session);
+            let _ = session.save_meta();
+            *state.session.lock().unwrap() = session;
+            let mut value = status_json(state);
+            value["removed"] = Value::String(removed.unwrap_or_default());
+            value["ok"] = Value::Bool(true);
+            respond_json(&mut stream, 200, &value)
+        }
+        Err(error) => respond_json(
+            &mut stream,
+            500,
+            &json!({ "error": format!("undo failed: {error:#}") }),
+        ),
+    }
+}
+
+fn handle_compact(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let _run = match try_run_lock(state) {
+        Some(guard) => guard,
+        None => return busy_conflict(&mut stream, "compact the context"),
+    };
+    let session = state.session.lock().unwrap().clone();
+    let todos = Arc::new(Mutex::new(session.meta.todos.clone()));
+    let mut agent = Agent::new(state.app.clone(), session, todos, 0, state.reflect);
+    let (before, after) = agent.compact_now();
+    let mut session = agent.session().clone();
+    if let Err(error) = session.rewrite_messages() {
+        return respond_json(
+            &mut stream,
+            500,
+            &json!({ "error": format!("compact failed: {error}") }),
+        );
+    }
+    let _ = history::sync(&state.app.home, &mut session);
+    let _ = session.save_meta();
+    *state.session.lock().unwrap() = session;
+    let mut value = status_json(state);
+    value["compacted"] = json!({ "before": before, "after": after });
+    value["ok"] = Value::Bool(true);
+    respond_json(&mut stream, 200, &value)
+}
+
+fn handle_clear(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let _run = match try_run_lock(state) {
+        Some(guard) => guard,
+        None => return busy_conflict(&mut stream, "clear the conversation"),
+    };
+    let mut session = state.session.lock().unwrap().clone();
+    session.messages.clear();
+    session.meta.usage = Usage::default();
+    if let Err(error) = session.rewrite_messages() {
+        return respond_json(
+            &mut stream,
+            500,
+            &json!({ "error": format!("clear failed: {error}") }),
+        );
+    }
+    let _ = history::sync(&state.app.home, &mut session);
+    let _ = session.save_meta();
+    *state.session.lock().unwrap() = session;
+    let mut value = status_json(state);
+    value["ok"] = Value::Bool(true);
+    respond_json(&mut stream, 200, &value)
+}
+
+fn handle_rename(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let body = parse_body(request);
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("");
+    if title.is_empty() {
+        return respond_json(&mut stream, 400, &json!({ "error": "title is required" }));
+    }
+    let title = title.chars().take(120).collect::<String>();
+    let requested = body.get("id").and_then(Value::as_str).unwrap_or("");
+    let current_id = state.session.lock().unwrap().id.clone();
+    let is_current =
+        requested.is_empty() || requested == current_id || current_id.starts_with(requested);
+    if is_current {
+        let mut session = state.session.lock().unwrap();
+        session.meta.title = title;
+        let _ = session.save_meta();
+        let id = session.id.clone();
+        drop(session);
+        let mut value = status_json(state);
+        value["renamed"] = Value::String(id);
+        return respond_json(&mut stream, 200, &value);
+    }
+    match state.app.sessions.load(requested) {
+        Ok(mut session) => {
+            session.meta.title = title;
+            let _ = session.save_meta();
+            let id = session.id.clone();
+            let mut value = status_json(state);
+            value["renamed"] = Value::String(id);
+            respond_json(&mut stream, 200, &value)
+        }
+        Err(error) => respond_json(
+            &mut stream,
+            404,
+            &json!({ "error": format!("could not load session '{requested}': {error}") }),
+        ),
+    }
+}
+
+fn handle_delete(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let body = parse_body(request);
+    let Some(id) = body.get("id").and_then(Value::as_str) else {
+        return respond_json(
+            &mut stream,
+            400,
+            &json!({ "error": "session id is required" }),
+        );
+    };
+    let current_id = state.session.lock().unwrap().id.clone();
+    let meta = match state.app.sessions.delete(id) {
+        Ok(meta) => meta,
+        Err(error) => {
+            return respond_json(
+                &mut stream,
+                404,
+                &json!({ "error": format!("could not delete session '{id}': {error}") }),
+            );
+        }
+    };
+    if let Some(file) = &meta.history_file {
+        let _ = std::fs::remove_file(history::history_dir(&state.app.home).join(file));
+    }
+    if meta.id == current_id {
+        match state
+            .app
+            .sessions
+            .create("web", &state.app.provider_label(), &state.app.model())
+        {
+            Ok(session) => *state.session.lock().unwrap() = session,
+            Err(error) => {
+                return respond_json(
+                    &mut stream,
+                    500,
+                    &json!({ "error": format!("deleted, but could not start a fresh session: {error}") }),
+                );
+            }
+        }
+    }
+    let mut value = status_json(state);
+    value["deleted"] = Value::String(meta.id);
+    respond_json(&mut stream, 200, &value)
+}
+
+fn handle_export(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let requested = request.query.get("id").map(String::as_str).unwrap_or("");
+    let session = if requested.is_empty() {
+        state.session.lock().unwrap().clone()
+    } else {
+        match state.app.sessions.load(requested) {
+            Ok(session) => session,
+            Err(error) => {
+                return respond_json(
+                    &mut stream,
+                    404,
+                    &json!({ "error": format!("could not load session '{requested}': {error}") }),
+                );
+            }
+        }
+    };
+    let markdown = export_markdown(&session);
+    let filename = format!("miniagi-{}.md", session.id);
+    let disposition = format!("attachment; filename=\"{filename}\"");
+    write_response(
+        &mut stream,
+        200,
+        "OK",
+        "text/markdown; charset=utf-8",
+        markdown.as_bytes(),
+        &[("Content-Disposition", disposition.as_str())],
+    )
+}
+
+fn export_markdown(session: &Session) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# {}\n\n", session.meta.title));
+    out.push_str(&format!("- Session: `{}`\n", session.id));
+    out.push_str(&format!("- Created: {}\n", session.meta.created));
+    out.push_str(&format!("- Updated: {}\n", session.meta.updated));
+    out.push_str(&format!(
+        "- Provider: {} · {} · mode tokens {}\n",
+        session.meta.provider, session.meta.model, session.meta.usage.total_tokens
+    ));
+    if !session.meta.context_summary.trim().is_empty() {
+        out.push_str(&format!(
+            "\n## Earlier context (compacted)\n\n{}\n",
+            session.meta.context_summary
+        ));
+    }
+    for message in &session.messages {
+        match message.role.as_str() {
+            "user" => {
+                out.push_str(&format!("\n## You\n\n{}\n", message.content.trim()));
+            }
+            "assistant" => {
+                if !message.content.trim().is_empty() {
+                    out.push_str(&format!("\n## MiniAGI\n\n{}\n", message.content.trim()));
+                }
+                for call in &message.tool_calls {
+                    let args = serde_json::to_string(&call.arguments).unwrap_or_default();
+                    out.push_str(&format!(
+                        "\n- Tool call: `{}` `{}`\n",
+                        call.name,
+                        truncate(&args, 500)
+                    ));
+                }
+            }
+            "tool" => {
+                let name = message.name.as_deref().unwrap_or("tool");
+                out.push_str(&format!(
+                    "\n### Tool result: `{name}`\n\n```text\n{}\n```\n",
+                    message.content.replace("```", "`` `")
+                ));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn handle_providers(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let providers: Vec<Value> = crate::providers::picker_list()
+        .iter()
+        .map(|def| {
+            json!({
+                "id": def.id,
+                "label": def.label,
+                "default_model": def.default_model,
+                "key_required": def.needs_key(),
+                "models": crate::models::list(&state.app.home, def),
+            })
+        })
+        .collect();
+    respond_json(
+        &mut stream,
+        200,
+        &json!({
+            "providers": providers,
+            "current_provider": state.app.provider_name(),
+            "current_model": state.app.model(),
+            "mode": state.app.permission_mode(),
+        }),
+    )
+}
+
+fn handle_tools(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let tools: Vec<Value> = state
+        .app
+        .tools
+        .list()
+        .iter()
+        .map(|(name, description, mutating)| {
+            json!({ "name": name, "description": description, "mutating": mutating })
+        })
+        .collect();
+    respond_json(&mut stream, 200, &json!({ "tools": tools }))
+}
+
+fn handle_provider_switch(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let body = parse_body(request);
+    let provider = body
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("");
+    if provider.is_empty() {
+        return respond_json(
+            &mut stream,
+            400,
+            &json!({ "error": "provider is required" }),
+        );
+    }
+    let model = body
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let base_url = body
+        .get("base_url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let _run = match try_run_lock(state) {
+        Some(guard) => guard,
+        None => return busy_conflict(&mut stream, "switch providers"),
+    };
+    let stored_base = state.base_url.lock().unwrap().clone();
+    let effective_base = base_url.clone().or(stored_base);
+    let mut config = state.app.config.clone();
+    if model.is_some() {
+        config.model = model.clone();
+    }
+    match crate::llm::build_provider(
+        &config,
+        &state.app.secrets,
+        Some(provider),
+        model.as_deref(),
+        effective_base.as_deref(),
+    ) {
+        Ok(built) => {
+            let provider_arc: Arc<dyn crate::llm::Provider> = Arc::from(built);
+            state.app.set_provider(provider_arc);
+            if base_url.is_some() {
+                *state.base_url.lock().unwrap() = base_url.clone();
+            }
+            config.provider = state.app.provider_name();
+            config.model = Some(state.app.model());
+            if effective_base.is_some() {
+                config.base_url = effective_base.clone();
+            }
+            let _ = config.save(&state.app.home);
+            {
+                let mut session = state.session.lock().unwrap();
+                session.meta.provider = state.app.provider_label();
+                session.meta.model = state.app.model();
+                let _ = session.save_meta();
+            }
+            respond_json(&mut stream, 200, &status_json(state))
+        }
+        Err(error) => respond_json(
+            &mut stream,
+            400,
+            &json!({ "error": format!("could not switch provider: {error:#}") }),
+        ),
+    }
+}
+
+fn handle_mode_switch(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &Arc<WebState>,
+) -> std::io::Result<()> {
+    if !authorized(request, state) {
+        return unauthorized(&mut stream);
+    }
+    let body = parse_body(request);
+    let mode = body
+        .get("mode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if !state.app.permissions.set_mode(mode) {
+        return respond_json(
+            &mut stream,
+            400,
+            &json!({ "error": "mode must be full, ask, or readonly" }),
+        );
+    }
+    let mut config = state.app.config.clone();
+    config.permission_mode = mode.to_string();
+    let _ = config.save(&state.app.home);
+    respond_json(&mut stream, 200, &status_json(state))
+}
+
 fn try_run_lock(state: &WebState) -> Option<MutexGuard<'_, ()>> {
     match state.run_lock.try_lock() {
         Ok(guard) => Some(guard),
@@ -679,23 +1191,34 @@ fn status_json(state: &WebState) -> Value {
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "provider": state.app.provider_label(),
+        "provider_name": state.app.provider_name(),
         "model": state.app.model(),
         "mode": state.app.permission_mode(),
         "home": state.app.home.display().to_string(),
         "cwd": state.app.cwd().display().to_string(),
         "busy": state.busy.load(Ordering::SeqCst),
+        "uptime_secs": state.started.elapsed().as_secs(),
+        "runs": state.runs.load(Ordering::SeqCst),
+        "cancellations": state.cancellations.load(Ordering::SeqCst),
+        "tools": state.app.tools.list().len(),
         "session": session_meta_json(&session),
         "messages": messages_json(&session),
     })
 }
 
-fn sessions_json(state: &WebState) -> Value {
+fn sessions_json(state: &WebState, request: &Request) -> Value {
+    let limit = request
+        .query
+        .get("limit")
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(30)
+        .clamp(1, 100);
     let sessions: Vec<Value> = state
         .app
         .sessions
         .list()
         .into_iter()
-        .take(30)
+        .take(limit)
         .map(|meta| {
             json!({
                 "id": meta.id,
@@ -703,6 +1226,8 @@ fn sessions_json(state: &WebState) -> Value {
                 "updated": meta.updated,
                 "provider": meta.provider,
                 "model": meta.model,
+                "tokens": meta.usage.total_tokens,
+                "todos": meta.todos.len(),
             })
         })
         .collect();
@@ -1099,7 +1624,7 @@ mod tests {
     use super::*;
     use crate::config::{ensure_home, Config};
     use crate::goals::GoalsStore;
-    use crate::llm::{MockProvider, Provider};
+    use crate::llm::{MockItem, MockProvider, Provider};
     use crate::memory::MemoryStore;
     use crate::permissions::PermissionManager;
     use crate::secrets::Secrets;
@@ -1145,7 +1670,10 @@ mod tests {
         };
         let secrets = Secrets::load(&home.join("SECRETS.md"));
         let permissions = Arc::new(PermissionManager::new("full", &home, None, secrets.clone()));
-        let provider: Arc<dyn Provider> = Arc::new(MockProvider::text(text));
+        let provider: Arc<dyn Provider> = Arc::new(MockProvider::new(vec![
+            MockItem::Text(text.to_string()),
+            MockItem::Text(text.to_string()),
+        ]));
         Arc::new(App::new(
             home.clone(),
             work,
@@ -1174,6 +1702,10 @@ mod tests {
             run_lock: Mutex::new(()),
             busy: AtomicBool::new(false),
             reflect: false,
+            started: Instant::now(),
+            runs: AtomicU64::new(0),
+            cancellations: AtomicU64::new(0),
+            base_url: Mutex::new(None),
         })
     }
 
@@ -1229,6 +1761,83 @@ mod tests {
         assert!(chat.contains("event: assistant"));
         assert!(chat.contains("Hello from MiniAGI Web"));
         assert!(chat.contains("event: done"));
+        assert!(chat.contains("\"elapsed_ms\""));
+
+        let post = |path: &str, payload: &str| {
+            raw_request(
+                address,
+                &format!(
+                    "POST {path} HTTP/1.1\r\nHost: {address}\r\nX-MiniAGI-Token: test-token\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                ),
+            )
+        };
+
+        let providers = raw_request(
+            address,
+            &format!(
+                "GET /api/providers HTTP/1.1\r\nHost: {address}\r\nX-MiniAGI-Token: test-token\r\nConnection: close\r\n\r\n"
+            ),
+        );
+        assert!(providers.contains("\"providers\""));
+        assert!(providers.contains("\"current_provider\""));
+
+        let mode = post("/api/mode", r#"{"mode":"ask"}"#);
+        assert!(mode.contains("\"mode\":\"ask\""));
+        let mode_back = post("/api/mode", r#"{"mode":"full"}"#);
+        assert!(mode_back.contains("\"mode\":\"full\""));
+
+        let renamed = post("/api/rename", r#"{"title":"Renamed chat"}"#);
+        assert!(renamed.contains("Renamed chat"));
+
+        let export_md = raw_request(
+            address,
+            &format!(
+                "GET /api/export HTTP/1.1\r\nHost: {address}\r\nX-MiniAGI-Token: test-token\r\nConnection: close\r\n\r\n"
+            ),
+        );
+        assert!(export_md.contains("# Renamed chat"));
+        assert!(export_md.contains("Hello from MiniAGI Web"));
+
+        // Retry re-runs the last user turn server-side.
+        let retry = raw_request(
+            address,
+            &format!(
+                "POST /api/retry HTTP/1.1\r\nHost: {address}\r\nX-MiniAGI-Token: test-token\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            ),
+        );
+        assert!(
+            retry.contains("event: assistant"),
+            "retry response: {retry}"
+        );
+        assert!(retry.contains("\"retry\":true"));
+
+        // Undo removes the last turn and hands its text back for the composer.
+        // (Two "Say hello" turns exist after the retry; undo twice for empty.)
+        let undo = post("/api/undo", "{}");
+        assert!(undo.contains("\"removed\":\"Say hello\""));
+        assert!(undo.contains("\"ok\":true"));
+
+        let compact = post("/api/compact", "{}");
+        assert!(compact.contains("\"compacted\""));
+
+        let cleared = post("/api/clear", "{}");
+        assert!(cleared.contains("\"messages\":0"));
+
+        // Deleting the current session starts a fresh one.
+        let sessions_before = raw_request(
+            address,
+            &format!(
+                "GET /api/sessions HTTP/1.1\r\nHost: {address}\r\nX-MiniAGI-Token: test-token\r\nConnection: close\r\n\r\n"
+            ),
+        );
+        let id_start = sessions_before.find("\"id\":\"").unwrap() + "\"id\":\"".len();
+        let rest = &sessions_before[id_start..];
+        let current_id = &rest[..rest.find('"').unwrap()];
+        let deleted = post("/api/delete", &format!(r#"{{"id":{current_id:?}}}"#));
+        assert!(deleted.contains("\"deleted\""));
+        assert!(!deleted.contains(&format!("\"id\":\"{current_id}\"")));
 
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap().unwrap();

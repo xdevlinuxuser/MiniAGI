@@ -18,6 +18,7 @@
           <strong>MiniAGI</strong>
           <span>Web</span>
         </div>
+        <button class="icon-button sidebar-collapse" id="sidebarCollapse" aria-label="Collapse sidebar">«</button>
         <button class="icon-button sidebar-close" id="sidebarClose" aria-label="Close sidebar">×</button>
       </div>
 
@@ -25,13 +26,28 @@
         <span aria-hidden="true">+</span> New chat
       </button>
 
+      <div class="side-actions">
+        <button id="undoBtn" title="Undo the last turn (restores it to the composer)">↩ Undo</button>
+        <button id="retryBtn" title="Re-run the last message">↻ Retry</button>
+        <button id="compactBtn" title="Compact context to roughly half">⛶ Compact</button>
+        <button id="exportBtn" title="Download this chat as Markdown">⬇ Export</button>
+        <button id="copyConvBtn" title="Copy the whole conversation">⧉ Copy all</button>
+        <button id="clearBtn" title="Clear this conversation">🧹 Clear</button>
+      </div>
+
       <section class="panel runtime">
         <div class="panel-label">Runtime</div>
         <dl class="stats">
-          <div><dt>Provider</dt><dd id="providerName">—</dd></div>
-          <div><dt>Model</dt><dd id="modelName">—</dd></div>
-          <div><dt>Mode</dt><dd id="modeName">—</dd></div>
+          <div><dt>Provider</dt><dd><select id="providerSelect" class="mini-select" aria-label="Provider"></select></dd></div>
+          <div><dt>Model</dt><dd><input id="modelInput" class="mini-input" list="modelList" aria-label="Model" autocomplete="off" spellcheck="false" /><datalist id="modelList"></datalist></dd></div>
+          <div><dt>Mode</dt><dd><select id="modeSelect" class="mini-select" aria-label="Permission mode">
+            <option value="full">full</option>
+            <option value="ask">ask</option>
+            <option value="readonly">readonly</option>
+          </select></dd></div>
           <div><dt>Tokens</dt><dd id="tokenTotal">0</dd></div>
+          <div><dt>Tools</dt><dd id="toolsCount">—</dd></div>
+          <div><dt>Uptime</dt><dd id="uptimeText">—</dd></div>
         </dl>
       </section>
 
@@ -42,6 +58,13 @@
           <p class="muted">No saved sessions yet.</p>
         </div>
       </section>
+
+      <div class="settings-row">
+        <button class="icon-button" id="themeToggle" title="Toggle light / dark theme" aria-label="Toggle theme">☀️</button>
+        <button class="icon-button" id="fontToggle" title="Cycle text size" aria-label="Cycle text size">A</button>
+        <button class="icon-button" id="wrapToggle" title="Wrap long code lines" aria-label="Toggle code wrapping" aria-pressed="false">⇄</button>
+        <span class="settings-hint">theme · text · wrap</span>
+      </div>
 
       <div class="sidebar-footer">
         <span id="version">MiniAGI Web</span>
@@ -64,10 +87,19 @@
           </p>
         </div>
         <div class="topbar-actions">
+          <button class="icon-button" id="findToggle" title="Find in conversation" aria-label="Find in conversation">🔍</button>
+          <button class="icon-button" id="helpButton" title="Shortcuts and help" aria-label="Help">?</button>
+          <button class="button ghost" id="retryButton" title="Re-run the last message" disabled>↻ Retry</button>
           <button class="button ghost stop" id="stopButton" hidden>Stop</button>
           <span class="mode-pill" id="modePill">full</span>
         </div>
       </header>
+
+      <div class="find-bar" id="findBar" hidden>
+        <input id="findInput" type="search" placeholder="Find in conversation…" aria-label="Find in conversation" autocomplete="off" spellcheck="false" />
+        <span id="findCount" class="find-count"></span>
+        <button class="icon-button" id="findClose" aria-label="Close find">×</button>
+      </div>
 
       <section class="messages" id="messages" aria-live="polite" aria-label="Conversation">
         <div class="welcome" id="welcome">
@@ -82,11 +114,22 @@
             <button data-prompt="Find the largest files in my home directory and explain what can be cleaned up"><span class="sugg-icon" aria-hidden="true">📁</span> Find large files</button>
             <button data-prompt="Summarize this repository: its purpose, structure, and how to build it"><span class="sugg-icon" aria-hidden="true">📦</span> Summarize this repo</button>
             <button data-prompt="Check the health of this system: disk, memory, CPU, services, and network"><span class="sugg-icon" aria-hidden="true">🩺</span> Check system health</button>
+            <button data-prompt="Show the disk usage of my home directory as a bar chart"><span class="sugg-icon" aria-hidden="true">📊</span> Disk chart</button>
+            <button data-prompt="Summarize this machine in a table with CPU, RAM, disk, OS, and uptime"><span class="sugg-icon" aria-hidden="true">📋</span> Machine table</button>
           </div>
+          <p class="welcome-runtime" id="welcomeRuntime"></p>
         </div>
       </section>
 
       <button class="jump-bottom" id="jumpBottom" hidden>↓ Latest</button>
+
+      <div class="queue-bar" id="queueBar" hidden>
+        <span class="queue-label">Queued</span>
+        <span id="queueList" class="queue-list"></span>
+        <button class="queue-clear" id="queueClear" title="Clear the queue">Clear</button>
+      </div>
+
+      <div class="slash-hints" id="slashHints" hidden></div>
 
       <div class="composer-wrap">
         <form class="composer" id="composer" autocomplete="off">
@@ -96,8 +139,8 @@
           </button>
         </form>
         <div class="composer-hint">
-          <span><kbd>Enter</kbd> send <span class="dot-sep">·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
-          <span id="tokenHint">0 tokens</span>
+          <span><kbd>Enter</kbd> send <span class="dot-sep">·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline <span class="dot-sep">·</span> while busy, messages queue</span>
+          <span class="hint-right"><span id="charHint"></span><span id="tokenHint">0 tokens</span></span>
         </div>
       </div>
     </main>
@@ -110,6 +153,7 @@
       <p class="modal-sub" id="permissionSub">MiniAGI wants to run a tool on this machine.</p>
       <pre class="modal-code" id="permissionDescription"></pre>
       <div class="modal-actions">
+        <button class="button ghost stop" id="stopFromPermission">Stop run</button>
         <button class="button ghost" id="denyPermission">Deny</button>
         <button class="button secondary" id="alwaysPermission">Always allow</button>
         <button class="button primary" id="allowPermission">Allow once</button>
@@ -127,6 +171,27 @@
       <button class="button primary" type="submit">Connect</button>
       <p class="unlock-error" id="unlockError" hidden></p>
     </form>
+  </div>
+
+  <div class="modal-backdrop" id="helpModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <div class="modal-kicker">MiniAGI Web help</div>
+      <h2 id="helpTitle">Shortcuts &amp; actions</h2>
+      <ul class="help-list">
+        <li><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline · while busy, messages queue</li>
+        <li><kbd>Esc</kbd> stop a running answer (or close panels)</li>
+        <li><kbd>/</kbd> focus the composer · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> new chat · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> find a session</li>
+        <li>Permission prompt: <kbd>A</kbd> allow once · <kbd>D</kbd> deny</li>
+        <li>Type <code>/</code> in the composer for browser commands: /new /retry /undo /compact /export /clear /copy /stop /help</li>
+        <li>Cancelled or failed answers get <strong>Retry</strong> and <strong>Undo</strong> buttons right on the card.</li>
+        <li>Switch provider, model, and permission mode in the sidebar — saved to your config.</li>
+        <li>Charts: ask for one, or emit a <code>chart</code> JSON fence / Mermaid <code>pie</code> or <code>xychart-beta</code> block.</li>
+        <li><span id="helpTools">Tools: —</span></li>
+      </ul>
+      <div class="modal-actions">
+        <button class="button primary" id="helpClose">Done</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status" hidden></div>

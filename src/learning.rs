@@ -127,7 +127,7 @@ Lessons are hard-won procedures or mistakes to avoid. A skill is only for a repe
 Never store secrets, tokens, passwords, file contents, or transient noise. If nothing is worth saving, return empty arrays.";
     let user = format!("Session transcript:\n\n{transcript}");
     let response = app
-        .provider
+        .provider_arc()
         .complete(system, &[Message::user(&user)], &[], Some(1800))
         .context("reflection model call failed")?;
     let data: ReflectionJson = match serde_json::from_str(extract_json(&response.text)?) {
@@ -686,7 +686,7 @@ Rules: at most 8 insights, 2 skills, 5 forget ids, 3 goals. Insights must be gen
 Create a skill only for a repeatable procedure that is clearly supported by memory. Only forget duplicate, obsolete, or wrong memories. \
 Never include secrets. Return empty arrays when unsure.";
     let response = app
-        .provider
+        .provider_arc()
         .complete(system, &[Message::user(&payload)], &[], Some(2200))
         .context("dream model call failed")?;
     let data: DreamJson = serde_json::from_str(extract_json(&response.text)?)

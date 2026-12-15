@@ -81,7 +81,7 @@ the precompiled binary to `~/.local/bin`:
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v5.2.0` or change the destination with
+Pin a version with `MINIAGI_VERSION=v5.3.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
 
 ### Update
@@ -91,7 +91,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.2.0
+miniagi update --version v5.3.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -364,6 +364,17 @@ fenced blocks. In `ask` mode, permission prompts appear in the
 browser with **Allow once**, **Always allow**, and **Deny**; pressing **Stop** also denies a
 prompt that is waiting.
 
+v5.3 makes the portal feel like a grown-up chat app: cancelled and failed answers land on a
+card with **Retry** and **Undo turn** buttons (with elapsed time), `Esc` stops a run, and
+messages sent while MiniAGI is busy queue up and send automatically when it finishes. The
+sidebar can switch provider and model, flip the permission mode (`full`/`ask`/`readonly`,
+saved to `config.json`), and compact, clear, rename, export, or delete sessions. There is
+also find-in-conversation, browser slash commands (`/retry`, `/undo`, `/export`, … typed in
+the composer), per-session drafts that survive a reload, a light theme, text-size and
+code-wrap toggles, keyboard shortcuts (`/`, `Ctrl/Cmd+N`, `Ctrl/Cmd+K`, `A`/`D` on permission
+prompts), a help dialog, offline/online awareness, and a flashing tab title when an answer
+finishes in the background.
+
 Every run generates a random 64-character access token unless you pass `--token` or set
 `MINIAGI_WEB_TOKEN`. The startup URL includes it, the page stores it, and API requests
 require it as a header or cookie. The server binds to loopback by default and rejects
@@ -371,8 +382,10 @@ cross-origin requests. Treat `--bind 0.0.0.0` as exposing a powerful agent: only
 trusted network.
 
 Web sessions are ordinary sessions in `~/.miniagi/sessions/`, so work started in the
-browser can be resumed with `miniagi chat --continue`, and vice versa. Slash commands remain
-terminal-only.
+browser can be resumed with `miniagi chat --continue`, and vice versa. The terminal slash
+commands remain terminal-only, but the browser understands its own small set (`/new`,
+`/retry`, `/undo`, `/compact`, `/export`, `/copy`, `/clear`, `/stop`, `/help`) typed in the
+composer.
 
 ### Default skills
 
