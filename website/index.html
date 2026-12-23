@@ -72,6 +72,18 @@ el.textContent=frames[0];
 </section>
 <footer>MiniAGI by XDev. MIT licensed.</footer>
 </div>
+<canvas id="bg" style="position:fixed;inset:0;z-index:-1;opacity:.35"></canvas>
+<script>
+const c=document.getElementById('bg'),ctx=c.getContext('2d');
+let w,h,cols;const chars=' .:-=+*#%@';
+function resize(){w=c.width=innerWidth;h=c.height=innerHeight;cols=Math.floor(w/10)}
+resize();addEventListener('resize',resize);
+const drops=[];for(let i=0;i<200;i++)drops.push({x:Math.random()*w,y:Math.random()*h,s:Math.random()*1.5+.5});
+function draw(){ctx.fillStyle='rgba(11,13,18,.15)';ctx.fillRect(0,0,w,h);ctx.fillStyle='#7c5cff';ctx.font='10px monospace';
+drops.forEach(d=>{const ch=chars[Math.floor(Math.random()*chars.length)];ctx.fillText(ch,d.x,d.y);d.y+=d.s*2;if(d.y>h){d.y=0;d.x=Math.random()*w}});
+requestAnimationFrame(draw)}
+draw();
+</script>
 </body>
 </html>
 EOF
