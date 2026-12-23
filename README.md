@@ -51,9 +51,6 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   runtime, sessions, connectors, skills, goals, plans, triggers, tools, memories, and
   lessons. It is read-only, makes no model request, and falls back to a static frame when
   output is piped. (Renamed from `miniagi tui` in v4.4.0; the old name still works.)
-- **MiniAGI Web.** `miniagi web` serves the same agent as a local browser chat, with
-  streaming tool calls, session history, and in-page permission prompts. The UI is
-  embedded in the binary, so there is no Node runtime, asset build, or cloud service.
 - **Small and legible.** Around 30k lines of straightforward Rust across 33 top-level modules.
 - **Provider agnostic.** Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, Groq, Mistral, Together, Cerebras, Perplexity,
@@ -693,7 +690,6 @@ src/
   utils.rs        atomic writes, JSONL, paths, truncation, tokenization
   ui.rs           terminal output and event rendering
   dashboard.rs    full-screen read-only dashboard (alternate screen, raw keys)
-  web.rs          MiniAGI Web server: token auth, SSE events, session API
   web_assets/     embedded browser UI (HTML, CSS, JS, favicon)
 tests/agent.rs    integration tests for the loop, tools, permissions, persistence
 ```
