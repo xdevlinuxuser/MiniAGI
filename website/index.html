@@ -1,472 +1,62 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MiniAGI — Your Self-Improving Personal AI Agent</title>
-  <meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust. New in v5.0: MiniAGI Web, a token-protected browser chat with streamed tool calls, plus the full-screen terminal chat and the MiniAGI Dashboard." />
-  <meta name="theme-color" content="#0b0c10" />
-  <meta property="og:title" content="MiniAGI — Your personal AI agent" />
-  <meta property="og:description" content="A minimal, self-improving AI agent in Rust, now with MiniAGI Web: the same agent, streamed tool calls, and permission prompts in your browser." />
-  <meta property="og:type" content="website" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236366f1'/%3E%3Ctext x='32' y='44' font-family='monospace' font-size='34' font-weight='700' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniAGI — A minimal, self-improving AI agent in Rust</title>
+<meta name="description" content="MiniAGI by XDev: a minimal, self-improving personal AI agent with full access to your computer, written in Rust.">
+<style>
+:root{--bg:#0b0d12;--fg:#e6e9ef;--muted:#9aa4b2;--card:#141821;--accent:#7c5cff;--border:#232836}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6}
+a{color:var(--accent);text-decoration:none}
+.container{max-width:1100px;margin:0 auto;padding:0 24px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:24px 0}
+nav .logo{font-weight:700;font-size:20px}
+.hero{padding:80px 0 60px;text-align:center}
+.hero h1{font-size:56px;font-weight:800;letter-spacing:-1.5px;margin-bottom:16px}
+.hero p{font-size:20px;color:var(--muted);max-width:720px;margin:0 auto 32px}
+.btn{display:inline-block;padding:12px 24px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;margin:6px}
+.btn.secondary{background:transparent;border:1px solid var(--border)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;padding:40px 0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:24px}
+.card h3{margin-bottom:8px}
+.card p{color:var(--muted);font-size:15px}
+.features{padding:60px 0}
+.features h2{text-align:center;font-size:36px;margin-bottom:40px}
+footer{text-align:center;padding:40px 0;color:var(--muted);border-top:1px solid var(--border);margin-top:60px}
+code{background:#1a1f2b;padding:2px 6px;border-radius:6px;font-family:ui-monospace,monospace;font-size:14px}
+pre{background:#1a1f2b;padding:16px;border-radius:10px;overflow-x:auto;margin:16px 0}
+</style>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-
-  <!-- Navigation -->
-  <nav class="navbar">
-    <div class="nav-container">
-      <a href="#" class="nav-logo">Mini<span class="logo-accent">AGI</span></a>
-      <ul class="nav-links" id="navLinks">
-        <li><a href="#features">Features</a></li>
-        <li><a href="#web">Web</a></li>
-        <li><a href="#chat">Chat</a></li>
-        <li><a href="#dashboard">Dashboard</a></li>
-        <li><a href="#install">Install</a></li>
-        <li><a href="#about">About</a></li>
-        <li><a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="nav-btn">GitHub</a></li>
-      </ul>
-      <button class="nav-toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="navLinks">
-        <span></span><span></span><span></span>
-      </button>
-    </div>
-  </nav>
-
-  <!-- Hero -->
-  <header class="hero">
-    <div class="container hero-container">
-      <div class="hero-content">
-        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v5.3.0" target="_blank" rel="noopener" class="hero-badge">v5.3.0 • Released</a>
-        <h1>MiniAGI<br /><span class="gradient-text">Your personal AI agent.</span></h1>
-        <p class="hero-sub">
-          A minimal, self-improving AI agent with <strong>full access to your computer</strong>,
-          written in Rust. It reads and writes files, runs commands, controls your desktop,
-          remembers what it learns, and works autonomously toward your goals — in the terminal
-          or in your browser.
-        </p>
-        <div class="hero-actions">
-          <a href="#install" class="btn btn-primary">Install MiniAGI</a>
-          <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-outline">View on GitHub</a>
-        </div>
-        <a href="#web" class="hero-note">New in 5.3 · cancel cards, message queue, provider switching &amp; 100+ web upgrades →</a>
-        <div class="hero-install">
-          <div class="install-card">
-            <div class="install-header">
-              <span class="install-label">One-line install</span>
-              <button class="copy-btn" id="copyBtn" aria-label="Copy install command">Copy</button>
-            </div>
-            <code class="install-code" id="installCode">curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
-            <p class="install-hint">Resolves the latest GitHub release, verifies SHA-256, installs the binary.</p>
-          </div>
-        </div>
-      </div>
-      <div class="hero-visual">
-        <div class="terminal-card" role="img" aria-label="MiniAGI chat session: the agent runs bash commands and saves a machine profile to memory">
-          <div class="terminal-header">
-            <div class="dot dot-red"></div>
-            <div class="dot dot-yellow"></div>
-            <div class="dot dot-green"></div>
-            <span>miniagi</span>
-          </div>
-          <div class="terminal-body">
-            <div class="term-line"><span class="prompt">you&gt;</span> <span class="cmd">profile this machine and save what you learned</span></div>
-            <div class="term-line"><span class="arrow">→</span> <span class="tool">bash</span> <span class="result">uname -a && free -h</span></div>
-            <div class="term-line"><span class="check">✓</span> <span class="tool">bash</span> <span class="result">exit_code: 0</span></div>
-            <div class="term-line"><span class="arrow">→</span> <span class="tool">remember</span> <span class="result">Host: Void Linux, 8 CPUs, 3.2 GB free RAM</span></div>
-            <div class="term-line"><span class="check">✓</span> <span class="tool">remember</span> <span class="result">Remembered m-x7k2p9</span></div>
-            <div class="term-line-empty"></div>
-            <div class="term-line"><span class="result">Done. Your machine profile is saved to memory.</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <main id="main">
-  <!-- MiniAGI Web -->
-  <section id="web" class="section section-web" aria-labelledby="web-title">
-    <div class="container">
-      <div class="section-header reveal">
-        <span class="eyebrow">New in v5.0 · MiniAGI Web</span>
-        <h2 class="section-title" id="web-title">The same agent. Now in your browser.</h2>
-        <p class="section-sub">
-          <code>miniagi web</code> serves a complete chat client from the binary itself —
-          token-protected, local by default, and wired to the same tools, memory, sessions,
-          and permission modes as the terminal.
-        </p>
-      </div>
-      <div class="dashboard-grid web-grid">
-        <div class="browser-window reveal" role="img" aria-label="MiniAGI Web in a browser: a chat sidebar with session history, a streamed bash tool call, and a saved machine profile">
-          <div class="browser-bar">
-            <div class="dot dot-red"></div>
-            <div class="dot dot-yellow"></div>
-            <div class="dot dot-green"></div>
-            <div class="browser-address"><span class="browser-lock">●</span> 127.0.0.1:8787 <span class="browser-token">token-protected</span></div>
-          </div>
-          <div class="web-app">
-            <aside class="web-side">
-              <div class="web-brand">
-                <span class="web-brand-mark">M</span>
-                <strong>MiniAGI</strong><span>Web</span>
-              </div>
-              <div class="web-new">+ New chat</div>
-              <div class="web-runtime">
-                <div><span>Provider</span><b>ollama</b></div>
-                <div><span>Model</span><b>llama3.2:3b</b></div>
-                <div><span>Mode</span><b>full</b></div>
-                <div><span>Tokens</span><b>1.2k</b></div>
-              </div>
-              <div class="web-recent-label">Recent sessions</div>
-              <div class="web-recent active"><strong>Profile this machine</strong><span>Today 08:49</span></div>
-              <div class="web-recent"><strong>Summarize this repo</strong><span>Yesterday</span></div>
-              <div class="web-recent"><strong>Check system health</strong><span>12 Dec</span></div>
-            </aside>
-            <div class="web-main">
-              <div class="web-topbar">
-                <span class="web-status-dot"></span><span>Ready</span>
-                <span class="web-mode">full</span>
-              </div>
-              <div class="web-thread">
-                <div class="web-user">Profile this machine and save what you learned</div>
-                <div class="web-tool"><span class="web-tool-icon">✓</span><b>bash</b><code>uname -a &amp;&amp; free -h</code></div>
-                <div class="web-tool"><span class="web-tool-icon">✓</span><b>remember</b><code>Void Linux · 8 CPUs · 3.2 GB free</code></div>
-                <div class="web-assistant">Done. This is a Void Linux host with 8 CPUs and 3.2 GB free RAM. I saved the profile to memory.</div>
-              </div>
-              <div class="web-composer">Ask MiniAGI anything…<span class="web-send">↑</span></div>
-            </div>
-          </div>
-        </div>
-        <div class="dashboard-copy reveal">
-          <h3>Your agent, one tab away.</h3>
-          <ul class="dashboard-list">
-            <li><strong>Local by default</strong><span>Binds to <code>127.0.0.1</code> and generates a 64-character token for every run. Copy the printed URL and you are in.</span></li>
-            <li><strong>Live tool activity</strong><span>Tool calls, output, warnings, and token usage stream over Server-Sent Events as the agent works.</span></li>
-            <li><strong>Permissions in-page</strong><span>In <code>ask</code> mode, dangerous calls prompt right in the browser: allow once, always allow, or deny.</span></li>
-            <li><strong>Shared sessions</strong><span>Web chats are ordinary sessions. Start in the browser, resume with <code>miniagi chat --continue</code> — or the reverse.</span></li>
-            <li><strong>No frontend build</strong><span>The page, styles, and client script are embedded in the binary. No Node, no bundler, no cloud relay.</span></li>
-          </ul>
-          <div class="key-row">
-            <span>streamed events</span>
-            <span>token auth</span>
-            <span><kbd>Enter</kbd> send</span>
-            <span><kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
-            <span>Stop cancels the run</span>
-          </div>
-          <div class="install-card dashboard-install">
-            <div class="install-header">
-              <span class="install-label">Open MiniAGI Web</span>
-              <button class="copy-btn" id="copyBtnWeb" aria-label="Copy web command">Copy</button>
-            </div>
-            <code class="install-code" id="installCodeWeb">miniagi web --open</code>
-            <p class="install-hint">
-              Defaults to port 8787. Use <code>--port</code> to change it, <code>--continue</code>
-              to resume the latest session, or <code>--bind 0.0.0.0</code> for a trusted LAN.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Chat -->
-  <section id="chat" class="section section-alt" aria-labelledby="chat-title">
-    <div class="container">
-      <div class="section-header reveal">
-        <span class="eyebrow">New in v4.1 · refined in v4.3</span>
-        <h2 class="section-title" id="chat-title">A real editor, not a prompt line.</h2>
-        <p class="section-sub">
-          <code>miniagi chat</code> is the default experience: a full-screen chat with an editable
-          input line, persistent history, live status, and pickers you drive with the arrow keys.
-        </p>
-      </div>
-      <div class="dashboard-grid">
-        <div class="terminal-window reveal">
-          <div class="terminal-header">
-            <div class="dot dot-red"></div>
-            <div class="dot dot-yellow"></div>
-            <div class="dot dot-green"></div>
-            <span>miniagi chat</span>
-          </div>
-          <pre class="terminal-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI 5.3.0 · chat</span> ─────────────── <span class="terminal-dim">Sat 12 Dec 08:49</span> ─┐</span>
-<span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · chat · 42 tokens     <span class="terminal-border">│</span>
-<span class="terminal-border">├─────────────────────────────────────────────────────────┤</span>
-<span class="terminal-border">│</span> <span class="terminal-accent">You&gt;</span> profile this machine and save what you learned     <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>  <span class="terminal-dim">→</span> bash uname -a &amp;&amp; free -h                             <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>  <span class="terminal-green">✓</span> bash exit_code: 0                                    <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-green">MiniAGI</span> Machine profile saved: Void Linux, 8 CPUs,      <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>                                                         <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">┌─ Select model (2/4)────────────────┐</span>          <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   llama3.2:3b  <span class="terminal-dim">● current</span>           <span class="terminal-title">│</span>          <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">│</span> <span class="terminal-accent">› qwen2.5:7b</span>                     <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   mistral:latest                 <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">│</span>   phi4:latest                    <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">│</span> <span class="terminal-dim">↑↓/jk select · Enter · Esc</span>       <span class="terminal-title">│</span>            <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>         <span class="terminal-title">└────────────────────────────────────┘</span>          <span class="terminal-border">│</span>
-<span class="terminal-border">├─────────────────────────────────────────────────────────┤</span>
-<span class="terminal-border">│</span> <span class="terminal-accent">You&gt;</span> /model                                             <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-dim">Enter send · ↑↓ history · PgUp/PgDn scroll · 42 tokens</span>  <span class="terminal-border">│</span>
-<span class="terminal-border">└─────────────────────────────────────────────────────────┘</span></pre>
-        </div>
-        <div class="dashboard-copy reveal">
-          <h3>Chat that feels like an editor.</h3>
-          <ul class="dashboard-list">
-            <li><strong>Editor</strong><span>Unicode-aware editing, word delete, and persistent input history — <kbd>↑</kbd>/<kbd>↓</kbd> recalls commands and restores your draft.</span></li>
-            <li><strong>Pickers</strong><span>Bare <code>/model</code> and <code>/provider</code> open arrow-key lists pre-selected on the current setting. Enter applies, Esc cancels — or type <code>/provider set ollama</code> directly.</span></li>
-            <li><strong>Scrolling</strong><span>Mouse wheel and <kbd>PgUp</kbd>/<kbd>PgDn</kbd> scroll a page at a time, with a status-bar hint when you're away from the bottom.</span></li>
-            <li><strong>Permissions</strong><span>Dangerous tool calls prompt in-terminal (<kbd>y</kbd> allow · <kbd>n</kbd> deny · <kbd>a</kbd> always) without losing your place.</span></li>
-            <li><strong>Rendering</strong><span>Cell-accurate text: CJK, emoji, and combining characters line up exactly, in a frame that redraws cleanly at any size.</span></li>
-          </ul>
-          <div class="key-row">
-            <span><kbd>↑</kbd>/<kbd>↓</kbd> history &amp; pickers</span>
-            <span><kbd>PgUp</kbd>/<kbd>PgDn</kbd> scroll</span>
-            <span>wheel scrolls</span>
-            <span><kbd>Ctrl</kbd>+<kbd>G</kbd> keys &amp; commands</span>
-            <span><kbd>Ctrl</kbd>+<kbd>C</kbd> cancel, twice quits</span>
-            <span><kbd>Esc</kbd> clear / close</span>
-          </div>
-          <div class="install-card dashboard-install">
-            <div class="install-header">
-              <span class="install-label">Start chatting</span>
-              <button class="copy-btn" id="copyBtn4" aria-label="Copy chat command">Copy</button>
-            </div>
-            <code class="install-code" id="installCode4">miniagi chat</code>
-            <p class="install-hint">The default experience. Falls back to a line-based chat when stdout is not a terminal.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Features -->
-  <section id="features" class="section">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">What MiniAGI can do</h2>
-        <p class="section-sub">A capable operator, not just a chatbot.</p>
-      </div>
-      <div class="features-grid">
-        <div class="feature-card">
-          <div class="feature-icon">🌐</div>
-          <h3>MiniAGI Web</h3>
-          <p><code>miniagi web</code> serves a token-protected browser chat from the same binary, with streamed tool calls, session history, and in-page permission prompts.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">💬</div>
-          <h3>Full-screen chat</h3>
-          <p>The default <code>miniagi chat</code> is a terminal editor: persistent history, mouse-wheel and page scrolling, in-chat permission prompts, and arrow-key pickers for <code>/model</code> and <code>/provider</code>.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🖥️</div>
-          <h3>Full PC access</h3>
-          <p>The <code>bash</code> tool is not sandboxed. MiniAGI reads and writes files, runs shell commands, and installs software with your permission.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">👀</div>
-          <h3>Eyes and hands</h3>
-          <p>It captures screenshots, opens images, and controls the mouse and keyboard through your local desktop session.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🧠</div>
-          <h3>Self-improving</h3>
-          <p>It writes long-term memory, lessons, goals, and reusable skills that carry across sessions. Reflection runs automatically after tool use.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🦀</div>
-          <h3>Rust, single binary</h3>
-          <p>No Python runtime, no virtualenv, no Node. One dependency-light binary, around 31k lines of straightforward Rust — browser UI included.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🧭</div>
-          <h3>MiniAGI Dashboard</h3>
-          <p><code>miniagi dashboard</code> opens a read-only full-screen view of sessions, connectors, skills, goals, tools, memory, and lessons. No provider request needed.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🔌</div>
-          <h3>Provider agnostic</h3>
-          <p>Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini, Groq, Ollama, OpenRouter, and any OpenAI-compatible endpoint.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🔄</div>
-          <h3>Self-updating</h3>
-          <p><code>miniagi update</code> checks GitHub Releases, verifies the SHA-256 digest, and atomically replaces the running binary.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Dashboard -->
-  <section id="dashboard" class="section section-alt">
-    <div class="container">
-      <div class="section-header">
-        <span class="eyebrow">New in v4.4 · formerly miniagi tui</span>
-        <h2 class="section-title">Your whole agent, at a glance.</h2>
-        <p class="section-sub">
-          <code>miniagi dashboard</code> is a full-screen, keyboard-driven dashboard for everything
-          MiniAGI knows and is working on — without starting a chat or spending a token.
-        </p>
-      </div>
-      <div class="dashboard-grid">
-        <div class="terminal-window">
-          <div class="terminal-header">
-            <div class="dot dot-red"></div>
-            <div class="dot dot-yellow"></div>
-            <div class="dot dot-green"></div>
-            <span>miniagi dashboard</span>
-          </div>
-          <pre class="terminal-screen"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI Dashboard 5.3.0</span> ───────────── <span class="terminal-dim">Sat 12 Dec 06:43</span> ─┐</span>
-<span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · <span class="terminal-dim">~/.miniagi</span>          <span class="terminal-border">│</span>
-<span class="terminal-border">├───────────────────────────────────────────────────────────┤</span>
-<span class="terminal-border">│</span> <span class="terminal-title">NAVIGATION</span>        <span class="terminal-border">│</span> <span class="terminal-title">─ OVERVIEW ───────────────────────────</span> <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-dim">──────────</span>        <span class="terminal-border">│</span>  provider   ollama                    <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-accent">▸ 1 Overview</span>      <span class="terminal-border">│</span>  model      llama3.2:3b               <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   2 Sessions  <span class="terminal-green">39</span>  <span class="terminal-border">│</span>  mode       full                      <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   3 Connectors <span class="terminal-green">4</span>  <span class="terminal-border">│</span>  home       ~/.miniagi                <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   4 Skills    <span class="terminal-green">14</span>  <span class="terminal-border">│</span>                                       <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   5 Work      <span class="terminal-green">14</span>  <span class="terminal-border">│</span> <span class="terminal-title">─ ACTIVITY ───────────────────────────</span> <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   6 Tools     <span class="terminal-green">51</span>  <span class="terminal-border">│</span>  connectors 4 (3 ready) · memories 86 <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>   7 Knowledge <span class="terminal-green">125</span> <span class="terminal-border">│</span>  skills 14 · lessons 39 · tools 51    <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>                   <span class="terminal-border">│</span>  goals 14 open · plans 0 active       <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-dim">r</span>  reload stores  <span class="terminal-border">│</span>                                       <span class="terminal-border">│</span>
-<span class="terminal-border">│</span> <span class="terminal-dim">?</span>  keyboard help  <span class="terminal-border">│</span> <span class="terminal-title">─ RECENT SESSIONS ───────────────────</span> <span class="terminal-border">│</span>
-<span class="terminal-border">│</span>                   <span class="terminal-border">│</span>  20261212-...  Hello   9,866 tokens  <span class="terminal-border">│</span>
-<span class="terminal-border">├───────────────────────────────────────────────────────────┤</span>
-<span class="terminal-border">│</span> <span class="terminal-dim">1-7 tabs · tab/←→ switch · r refresh · ? help · q quit</span>   <span class="terminal-border">│</span>
-<span class="terminal-border">└───────────────────────────────────────────────────────────┘</span></pre>
-        </div>
-        <div class="dashboard-copy">
-          <h3>Seven live views. Zero model calls.</h3>
-          <ul class="dashboard-list">
-            <li><strong>Overview</strong><span>Runtime, activity, world model, and recent sessions.</span></li>
-            <li><strong>Sessions</strong><span>Saved transcripts, models, and token totals.</span></li>
-            <li><strong>Connectors</strong><span>WhatsApp, Telegram, Slack, Discord, Matrix, Mastodon, webhooks — and credential readiness, never the secret.</span></li>
-            <li><strong>Skills</strong><span>Versions, descriptions, and measured reliability.</span></li>
-            <li><strong>Work</strong><span>Open goals, active plans, and due triggers.</span></li>
-            <li><strong>Tools</strong><span>Every built-in and custom tool the agent can call.</span></li>
-            <li><strong>Knowledge</strong><span>Long-term memories and durable lessons.</span></li>
-          </ul>
-          <div class="key-row">
-            <span><kbd>1</kbd>–<kbd>7</kbd> switch views</span>
-            <span><kbd>r</kbd> reload</span>
-            <span><kbd>?</kbd> help</span>
-            <span><kbd>q</kbd> quit</span>
-          </div>
-          <div class="install-card dashboard-install">
-            <div class="install-header">
-              <span class="install-label">Open the dashboard</span>
-              <button class="copy-btn" id="copyBtn3" aria-label="Copy dashboard command">Copy</button>
-            </div>
-            <code class="install-code" id="installCode3">miniagi dashboard</code>
-            <p class="install-hint">
-              Read-only by design. Auto-refreshes every 3 seconds; use
-              <code>miniagi dashboard --refresh 10</code> to change it. The former
-              <code>miniagi tui</code> name still works. Piped output prints one static frame.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Install -->
-  <section id="install" class="section">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">Install MiniAGI</h2>
-        <p class="section-sub">Get the latest release in one command.</p>
-      </div>
-      <div class="install-section">
-        <div class="install-card">
-          <div class="install-header">
-            <span class="install-label">curl installer</span>
-            <button class="copy-btn" id="copyBtn2" aria-label="Copy install command">Copy</button>
-          </div>
-          <code class="install-code" id="installCode2">curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
-          <p class="install-hint">Resolves the newest GitHub release, verifies its SHA-256 checksum when published, and installs the binary to <code>~/.local/bin/miniagi</code>.</p>
-        </div>
-        <div class="install-steps">
-          <h3>Or build from source</h3>
-          <ol>
-            <li><code>git clone https://github.com/xdevlinuxuser/MiniAGI.git</code></li>
-            <li><code>cd MiniAGI && cargo build --release</code></li>
-            <li><code>install -m 755 target/release/miniagi ~/.local/bin/miniagi</code></li>
-          </ol>
-          <p class="install-note">Requires Rust. See <a href="https://rustup.rs/" target="_blank" rel="noopener">rustup.rs</a> to install the Rust toolchain.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- About -->
-  <section id="about" class="section">
-    <div class="container">
-      <div class="about-grid">
-        <div class="about-text">
-          <h2>About MiniAGI</h2>
-          <p>
-            MiniAGI is created by <strong>XDev (formerly known as Nivein Amarakoon)</strong> — a Rust CLI AI agent
-            that lives on your computer. It operates through real tools, remembers what it learns, and improves its own skills.
-          </p>
-          <p>
-            It's kept deliberately compact and dependency-light, with a full-screen terminal chat,
-            MiniAGI Web in the browser, and the MiniAGI Dashboard. Honest self-evaluation, durable
-            plans for multi-turn work, service connectors, and background autonomy via
-            <code>miniagi watch</code> are built in. MiniAGI is open source and MIT licensed.
-          </p>
-          <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-primary" style="margin-top: 1rem;">Star on GitHub</a>
-        </div>
-        <div class="about-stats">
-          <div class="stat">
-            <div class="stat-number">v5.3.0</div>
-            <div class="stat-label">Latest release</div>
-          </div>
-          <div class="stat">
-            <div class="stat-number">~31k</div>
-            <div class="stat-label">Lines of Rust</div>
-          </div>
-          <div class="stat">
-            <div class="stat-number">50+</div>
-            <div class="stat-label">LLM providers</div>
-          </div>
-          <div class="stat">
-            <div class="stat-number">MIT</div>
-            <div class="stat-label">License</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  </main>
-
-  <!-- Footer -->
-  <footer class="footer">
-    <div class="container">
-      <div class="footer-content">
-        <div class="footer-brand">
-          <a href="#" class="nav-logo">Mini<span class="logo-accent">AGI</span></a>
-          <p class="footer-tag">By XDev (formerly known as Nivein Amarakoon)</p>
-        </div>
-        <div class="footer-links">
-          <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener">GitHub</a>
-          <a href="#features">Features</a>
-          <a href="#web">Web</a>
-          <a href="#chat">Chat</a>
-          <a href="#dashboard">Dashboard</a>
-          <a href="#install">Install</a>
-          <a href="#about">About</a>
-        </div>
-        <div class="footer-copy">
-          &copy; 2026 MiniAGI. MIT Licensed.
-        </div>
-      </div>
-    </div>
-  </footer>
-
-  <script src="js/main.js"></script>
+<div class="container">
+<nav><div class="logo">MiniAGI</div><div><a href="#install" class="btn secondary">Install</a></div></nav>
+<section class="hero">
+<h1>A minimal, self-improving AI agent in Rust</h1>
+<p>Full access to your computer. Reads and writes files, runs shell commands, browses the web, sees images, controls mouse and keyboard, remembers facts, writes skills, and works autonomously toward goals.</p>
+<a href="#install" class="btn">Get started</a>
+<a href="https://github.com/xdevlinuxuser/MiniAGI" class="btn secondary">GitHub</a>
+</section>
+<section class="features">
+<h2>Why MiniAGI</h2>
+<div class="grid">
+<div class="card"><h3>Single binary</h3><p>Rust, no Python or Node runtime. One executable.</p></div>
+<div class="card"><h3>Full PC access</h3><p>Unsandboxed bash, file tools, desktop control.</p></div>
+<div class="card"><h3>Self-improving</h3><p>Memory, goals, lessons, and reusable skills that compound.</p></div>
+<div class="card"><h3>Provider agnostic</h3><p>50+ providers and aliases, plus any OpenAI-compatible endpoint.</p></div>
+<div class="card"><h3>Durable plans</h3><p>Interrupted runs resume at the next verified step.</p></div>
+<div class="card"><h3>Honest eval</h3><p>miniagi eval exercises real paths in throwaway dirs.</p></div>
+</div>
+</section>
+<section id="install" style="padding:60px 0">
+<h2 style="font-size:36px;margin-bottom:16px">Install</h2>
+<pre>curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</pre>
+<p style="color:var(--muted)">Or build from source: <code>cargo build --release</code></p>
+</section>
+<footer>MiniAGI by XDev. MIT licensed.</footer>
+</div>
 </body>
 </html>
+EOF
+echo done
