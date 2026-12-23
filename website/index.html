@@ -33,6 +33,22 @@ pre{background:#1a1f2b;padding:16px;border-radius:10px;overflow-x:auto;margin:16
 <div class="container">
 <nav><div class="logo">MiniAGI</div><div><a href="#install" class="btn secondary">Install</a></div></nav>
 <section class="hero">
+<pre id="ascii" style="font-family:ui-monospace,monospace;font-size:12px;color:#7c5cff;text-align:left;display:inline-block;margin-bottom:24px"></pre>
+<script>
+const frames=["   __  __ _       _    ___ ___ 
+  |  \/  (_)_ __ (_)  / __|_  )
+  | |\/| | | '_ \| | | (_ |/ /
+  |_|  |_|_| .__/|_|  \___/___|
+           |_|                 ",
+"   __  __ _       _    ___ ___ 
+  |  \/  (_)_ __ (_)  / __|_  )
+  | |\/| | | '_ \| | | (_ |/ /
+  |_|  |_|_| .__/|_|  \___/___|
+           |_|                 "];
+let i=0;const el=document.getElementById('ascii');
+setInterval(()=>{el.textContent=frames[i%frames.length];i++},800);
+el.textContent=frames[0];
+</script>
 <h1>A minimal, self-improving AI agent in Rust</h1>
 <p>Full access to your computer. Reads and writes files, runs shell commands, browses the web, sees images, controls mouse and keyboard, remembers facts, writes skills, and works autonomously toward goals.</p>
 <a href="#install" class="btn">Get started</a>
