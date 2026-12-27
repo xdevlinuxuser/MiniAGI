@@ -92,7 +92,7 @@ command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/maste
 Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
 in your current shell before reloading the profile).
 
-Pin a version with `MINIAGI_VERSION=v5.7.0`, change the destination with
+Pin a version with `MINIAGI_VERSION=v5.8.0`, change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
 `MINIAGI_NO_PROFILE=1`.
 
@@ -115,7 +115,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.7.0
+miniagi update --version v5.8.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and

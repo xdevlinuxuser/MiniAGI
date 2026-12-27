@@ -63,7 +63,7 @@ impl EvalReport {
     }
 }
 
-pub fn run(app: &App, ping: bool, check_filter: Option<&str>) -> EvalReport {
+pub fn run(app: &App, ping: bool, check_filter: &[&str]) -> EvalReport {
     let mut checks = vec![
         check_tools(app),
         check_world(app),
@@ -92,23 +92,35 @@ pub fn run(app: &App, ping: bool, check_filter: Option<&str>) -> EvalReport {
 
 /// Keep only the named check, or every check when `filter` is `None`.
 /// A name that matches nothing yields one failing check so the caller exits non-zero.
-pub fn apply_check_filter(checks: Vec<Check>, filter: Option<&str>) -> Vec<Check> {
-    let Some(name) = filter else {
+pub fn apply_check_filter(checks: Vec<Check>, filters: &[&str]) -> Vec<Check> {
+    if filters.is_empty() {
         return checks;
-    };
+    }
+    let names: std::collections::HashSet<String> = checks.iter().map(|c| c.name.clone()).collect();
     let matched: Vec<Check> = checks
         .into_iter()
-        .filter(|check| check.name == name)
+        .filter(|check| filters.iter().any(|f| *f == check.name))
         .collect();
-    if matched.is_empty() {
-        vec![Check {
-            name: name.to_string(),
-            ok: false,
-            detail: format!("no check named '{name}'"),
-        }]
-    } else {
-        matched
+    // Synthetic failing checks for any filter name that matches nothing.
+    let mut out = matched;
+    for f in filters {
+        if !names.contains(*f) {
+            out.push(Check {
+                name: (*f).to_string(),
+                ok: false,
+                detail: format!("no check named '{}'", f),
+            });
+        }
     }
+    if out.is_empty() {
+        // shouldn't happen, but keep non-empty failure
+        out.push(Check {
+            name: filters.join(", "),
+            ok: false,
+            detail: format!("no check named '{}'", filters[0]),
+        });
+    }
+    out
 }
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -647,25 +659,24 @@ mod tests {
     }
 
     #[test]
-    fn check_filter_returns_all_when_none() {
+    fn check_filter_returns_all_when_empty() {
         let checks = sample_checks();
-        let filtered = apply_check_filter(checks.clone(), None);
+        let filtered = apply_check_filter(checks.clone(), &[]);
         assert_eq!(filtered, checks);
         assert_eq!(filtered.len(), 3);
     }
 
     #[test]
-    fn check_filter_keeps_matching() {
-        let filtered = apply_check_filter(sample_checks(), Some("memory"));
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].name, "memory");
+    fn check_filter_keeps_matching_subset() {
+        let filtered = apply_check_filter(sample_checks(), &["memory", "plans"]);
+        assert_eq!(filtered.len(), 2);
         assert!(!filtered[0].ok);
         assert_eq!(filtered[0].detail, "bad");
     }
 
     #[test]
     fn check_filter_no_match_yields_failing_synthetic() {
-        let filtered = apply_check_filter(sample_checks(), Some("nosuch"));
+        let filtered = apply_check_filter(sample_checks(), &["nosuch"]);
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].name, "nosuch");
         assert!(!filtered[0].ok);
