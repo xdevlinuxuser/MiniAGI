@@ -46,7 +46,8 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   so the agent can schedule follow-up work for later or react to prompts queued by other
   processes.
 - **Honest self-evaluation.** `miniagi eval` exercises the real memory, plan, skill, tool,
-  and world-model paths in throwaway directories and logs the result.
+  and world-model paths in throwaway directories, logs the result, and supports
+  `miniagi eval --json` for CI-friendly machine-readable output.
 - **MiniAGI Dashboard.** `miniagi dashboard` opens a full-screen, keyboard-driven view of
   runtime, sessions, connectors, skills, goals, plans, triggers, tools, memories, and
   lessons. It is read-only, makes no model request, and falls back to a static frame when
@@ -91,7 +92,7 @@ command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/maste
 Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
 in your current shell before reloading the profile).
 
-Pin a version with `MINIAGI_VERSION=v5.5.0`, change the destination with
+Pin a version with `MINIAGI_VERSION=v5.6.0`, change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
 `MINIAGI_NO_PROFILE=1`.
 
@@ -100,7 +101,7 @@ Or download the release binary directly from GitHub Releases (Linux x86_64):
 ```bash
 command curl -fsSL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
 chmod +x miniagi
-./miniagi --version  # 5.5.0
+./miniagi --version  # 5.6.0
 ```
 
 The direct-download URL pattern is
@@ -114,7 +115,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.5.0
+miniagi update --version v5.6.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -319,6 +320,7 @@ miniagi config set model gpt-4.1-mini
 miniagi dream                   # consolidate memory into insights and skills
 miniagi eval                    # honest self-checks in throwaway stores
 miniagi eval --ping             # also test the model provider
+miniagi eval --json             # machine-readable report for CI (ok/passed/failed/ts/checks)
 miniagi autopilot --goal "Set up CI" --cycles 3
 ```
 
@@ -606,6 +608,10 @@ world model, and appends a JSON record to `logs/evaluations.jsonl`. It exits non
 a check fails, so it is safe to use in CI. It runs offline without a configured provider;
 `--ping` additionally sends a tiny model request.
 
+`miniagi eval --json` prints a flat JSON report (`ok`, `passed`, `failed`, `ts`, `checks`)
+to stdout and exits non-zero when any check fails. Use it in CI or automation where a
+machine-readable, stable summary beats the human-readable list.
+
 ## Permissions and safety
 
 MiniAGI has real access to your machine. Choose the mode deliberately:
@@ -644,7 +650,9 @@ back up important data.
 6. **Watch** — `miniagi watch` polls the trigger queue, runs due follow-ups, and optionally
    picks up open goals. The agent can enqueue its own follow-up with the `schedule` tool.
 7. **Evaluation** — `miniagi eval` runs real round-trips through memory, plans, skills,
-   lessons, the tool registry, and the world model. Failures are reported, never papered over.
+   lessons, the tool registry, and the world model. Failures are reported, never papered
+   over. Add `--json` for a flat, CI-ready report (`ok`, `passed`, `failed`, `ts`, `checks`)
+   with a non-zero exit when any check fails.
 8. **Metabolism** — `SOUL.md`, `AGENTS.md`, lessons, memory, skills, goals, active plans, the
    world model, and the capability graph are injected into every session's system prompt.
 

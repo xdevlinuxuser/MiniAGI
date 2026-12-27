@@ -41,7 +41,7 @@
   <header class="hero">
     <div class="container hero-container">
       <div class="hero-content">
-        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v5.5.0" target="_blank" rel="noopener" class="hero-badge">v5.5.0 • Released</a>
+        <a href="https://github.com/xdevlinuxuser/MiniAGI/releases/tag/v5.6.0" target="_blank" rel="noopener" class="hero-badge">v5.6.0 • Released</a>
         <h1>MiniAGI<br /><span class="gradient-text">Your personal AI agent.</span></h1>
         <p class="hero-sub">
           A minimal, self-improving AI agent with <strong>full access to your computer</strong>,
@@ -53,15 +53,15 @@
           <a href="#install" class="btn btn-primary">Install MiniAGI</a>
           <a href="https://github.com/xdevlinuxuser/MiniAGI" target="_blank" rel="noopener" class="btn btn-outline">View on GitHub</a>
         </div>
-        <a href="#web" class="hero-note">New in 5.5 · MiniAGI Web returns →</a>
+        <a href="#features" class="hero-note">New in 5.6 · CI-ready eval output →</a>
         <div class="hero-install">
           <div class="install-card">
             <div class="install-header">
               <span class="install-label">One-line install</span>
               <button class="copy-btn" id="copyBtn" aria-label="Copy install command">Copy</button>
             </div>
-            <code class="install-code" id="installCode">curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
-            <p class="install-hint">Resolves the latest GitHub release, verifies SHA-256, installs the binary.</p>
+            <code class="install-code" id="installCode">command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
+            <p class="install-hint">Resolves the latest GitHub release, verifies SHA-256, validates the downloaded binary, and installs it. Uses <code>command curl</code> so shell aliases like <code>curl=xh</code> cannot break it.</p>
           </div>
         </div>
       </div>
@@ -192,7 +192,7 @@
             <div class="dot dot-green"></div>
             <span>miniagi chat</span>
           </div>
-          <pre class="terminal-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI 5.5.0 · chat</span> ─────────────── <span class="terminal-dim">Sat 12 Dec 08:49</span> ─┐</span>
+          <pre class="terminal-screen" role="img" aria-label="Full-screen chat with the /model picker open, listing models with the current one marked"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI 5.6.0 · chat</span> ─────────────── <span class="terminal-dim">Sat 12 Dec 08:49</span> ─┐</span>
 <span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · chat · 42 tokens     <span class="terminal-border">│</span>
 <span class="terminal-border">├─────────────────────────────────────────────────────────┤</span>
 <span class="terminal-border">│</span> <span class="terminal-accent">You&gt;</span> profile this machine and save what you learned     <span class="terminal-border">│</span>
@@ -295,6 +295,11 @@
           <h3>Self-updating</h3>
           <p><code>miniagi update</code> checks GitHub Releases, verifies the SHA-256 digest, and atomically replaces the running binary.</p>
         </div>
+        <div class="feature-card">
+          <div class="feature-icon">🧪</div>
+          <h3>Honest eval</h3>
+          <p><code>miniagi eval</code> exercises real memory, plan, skill, tool, and world-model paths in throwaway directories; <code>--json</code> prints a CI-ready report and exits non-zero on failure.</p>
+        </div>
       </div>
     </div>
   </section>
@@ -318,7 +323,7 @@
             <div class="dot dot-green"></div>
             <span>miniagi dashboard</span>
           </div>
-          <pre class="terminal-screen"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI Dashboard 5.5.0</span> ───────────── <span class="terminal-dim">Sat 12 Dec 06:43</span> ─┐</span>
+          <pre class="terminal-screen"><span class="terminal-border">┌─ <span class="terminal-title">MiniAGI Dashboard 5.6.0</span> ───────────── <span class="terminal-dim">Sat 12 Dec 06:43</span> ─┐</span>
 <span class="terminal-border">│</span> <span class="terminal-accent">ollama</span> · llama3.2:3b · mode full · <span class="terminal-dim">~/.miniagi</span>          <span class="terminal-border">│</span>
 <span class="terminal-border">├───────────────────────────────────────────────────────────┤</span>
 <span class="terminal-border">│</span> <span class="terminal-title">NAVIGATION</span>        <span class="terminal-border">│</span> <span class="terminal-title">─ OVERVIEW ───────────────────────────</span> <span class="terminal-border">│</span>
@@ -385,8 +390,8 @@
             <span class="install-label">curl installer</span>
             <button class="copy-btn" id="copyBtn2" aria-label="Copy install command">Copy</button>
           </div>
-          <code class="install-code" id="installCode2">curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
-          <p class="install-hint">Resolves the newest GitHub release, verifies its SHA-256 checksum when published, and installs the binary to <code>~/.local/bin/miniagi</code>.</p>
+          <code class="install-code" id="installCode2">command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</code>
+          <p class="install-hint">Resolves the newest GitHub release, verifies its SHA-256 checksum when published, validates the binary, and installs it to <code>~/.local/bin/miniagi</code>. Uses <code>command curl</code> so shell aliases like <code>curl=xh</code> cannot break it.</p>
         </div>
         <div class="install-steps">
           <h3>Or build from source</h3>
@@ -421,7 +426,7 @@
         </div>
         <div class="about-stats">
           <div class="stat">
-            <div class="stat-number">v5.5.0</div>
+            <div class="stat-number">v5.6.0</div>
             <div class="stat-label">Latest release</div>
           </div>
           <div class="stat">

@@ -226,6 +226,9 @@ enum Command {
         /// Also send a tiny request to the model provider.
         #[arg(long)]
         ping: bool,
+        /// Print the report as JSON instead of human-readable text (CI-friendly).
+        #[arg(long)]
+        json: bool,
     },
     /// Chat with MiniAGI in your browser (MiniAGI Web).
     Web {
@@ -661,7 +664,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         }) => cmd_watch(&options, interval, cycles, goals, steps),
         Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
-        Some(Command::Eval { ping }) => cmd_eval(&options, ping),
+        Some(Command::Eval { ping, json }) => cmd_eval(&options, ping, json),
         Some(Command::Web {
             bind,
             port,
@@ -3177,7 +3180,7 @@ fn cmd_dream(options: &Options) -> Result<()> {
 }
 
 // --------------------------------------------------------------- evaluation
-fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
+fn cmd_eval(options: &Options, ping: bool, json: bool) -> Result<()> {
     let ui = UI::new(false);
     let app = match build_app(options, &ui) {
         Ok(app) => app,
@@ -3191,11 +3194,29 @@ fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
         Err(error) => return Err(error),
     };
     let report = evaluate::run(&app, ping);
-    println!("{}", report.summary());
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&eval_json_value(&report))?
+        );
+    } else {
+        println!("{}", report.summary());
+    }
     if !report.ok() {
         bail!("{} self-check(s) failed", report.failed());
     }
     Ok(())
+}
+
+/// Flat, CI-friendly envelope around the serialized EvalReport.
+fn eval_json_value(report: &evaluate::EvalReport) -> Value {
+    json!({
+        "ok": report.ok(),
+        "passed": report.passed(),
+        "failed": report.failed(),
+        "ts": report.ts.clone(),
+        "checks": report.checks.clone(),
+    })
 }
 
 fn cmd_web(
@@ -3623,7 +3644,9 @@ fn write_stdin() -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::setting_value;
+    use super::{eval_json_value, setting_value, Cli, Command};
+    use crate::evaluate::{Check, EvalReport};
+    use clap::Parser;
 
     #[test]
     fn setting_value_accepts_an_optional_set_verb() {
@@ -3634,5 +3657,50 @@ mod tests {
         assert_eq!(setting_value(""), "");
         // Only a leading verb is stripped; names containing "set" survive.
         assert_eq!(setting_value("setplay"), "setplay");
+    }
+
+    #[test]
+    fn eval_json_flag_is_parsed() {
+        let cli = Cli::try_parse_from(["miniagi", "eval", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Eval { ping, json }) => {
+                assert!(!ping);
+                assert!(json);
+            }
+            other => panic!("expected Eval, got {other:?}"),
+        }
+        let plain = Cli::try_parse_from(["miniagi", "eval"]).unwrap();
+        match plain.command {
+            Some(Command::Eval { ping, json }) => {
+                assert!(!ping);
+                assert!(!json);
+            }
+            other => panic!("expected Eval, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn eval_json_envelope_reports_counts() {
+        let report = EvalReport {
+            ts: "2026-12-27T00:00:00Z".to_string(),
+            checks: vec![
+                Check {
+                    name: "memory".to_string(),
+                    ok: true,
+                    detail: "ok".to_string(),
+                },
+                Check {
+                    name: "plan".to_string(),
+                    ok: false,
+                    detail: "missing".to_string(),
+                },
+            ],
+        };
+        let value = eval_json_value(&report);
+        assert_eq!(value["ok"], false);
+        assert_eq!(value["passed"], 1);
+        assert_eq!(value["failed"], 1);
+        assert_eq!(value["ts"], "2026-12-27T00:00:00Z");
+        assert_eq!(value["checks"].as_array().unwrap().len(), 2);
     }
 }

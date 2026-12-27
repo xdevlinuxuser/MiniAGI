@@ -62,13 +62,13 @@ el.textContent=frames[0];
 <div class="card"><h3>Self-improving</h3><p>Memory, goals, lessons, and reusable skills that compound.</p></div>
 <div class="card"><h3>Provider agnostic</h3><p>50+ providers and aliases, plus any OpenAI-compatible endpoint.</p></div>
 <div class="card"><h3>Durable plans</h3><p>Interrupted runs resume at the next verified step.</p></div>
-<div class="card"><h3>Honest eval</h3><p>miniagi eval exercises real paths in throwaway dirs.</p></div>
+<div class="card"><h3>Honest eval</h3><p>miniagi eval exercises real paths in throwaway dirs; <code>--json</code> prints a CI-ready report and exits non-zero on failure.</p></div>
 <div class="card"><h3>Browser chat</h3><p>MiniAGI Web serves the agent as a token-protected browser chat with SSE streaming and session history. Restored in v5.5.0.</p></div>
 </div>
 </section>
 <section id="install" style="padding:60px 0">
 <h2 style="font-size:36px;margin-bottom:16px">Install</h2>
-<pre>curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</pre>
+<pre>command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash</pre>
 <p style="color:var(--muted)">Or build from source: <code>cargo build --release</code></p>
 </section>
 <footer>MiniAGI by XDev. MIT licensed.</footer>
