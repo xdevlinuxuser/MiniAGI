@@ -227,6 +227,24 @@ enum Command {
         #[arg(long)]
         ping: bool,
     },
+    /// Chat with MiniAGI in your browser (MiniAGI Web).
+    Web {
+        /// Address to bind (default 127.0.0.1). Use 0.0.0.0 to allow your LAN.
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+        /// Port to listen on. 0 picks a free port.
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        /// Open the chat in your default browser.
+        #[arg(long)]
+        open: bool,
+        /// Resume the most recent session.
+        #[arg(long = "continue")]
+        continue_session: bool,
+        /// Access token (default: generated). Also MINIAGI_WEB_TOKEN.
+        #[arg(long)]
+        token: Option<String>,
+    },
     /// Open the MiniAGI Dashboard, the full-screen terminal dashboard.
     #[command(name = "dashboard", alias = "tui")]
     Dashboard {
@@ -644,6 +662,13 @@ fn run_inner(cli: Cli) -> Result<()> {
         Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
         Some(Command::Eval { ping }) => cmd_eval(&options, ping),
+        Some(Command::Web {
+            bind,
+            port,
+            open,
+            continue_session,
+            token,
+        }) => cmd_web(&mut options, bind, port, open, continue_session, token),
         Some(Command::Dashboard { refresh }) => cmd_dashboard(&options, refresh),
         Some(Command::Capabilities { json }) => cmd_capabilities(&options, json),
         Some(Command::Setup {
@@ -3171,6 +3196,39 @@ fn cmd_eval(options: &Options, ping: bool) -> Result<()> {
         bail!("{} self-check(s) failed", report.failed());
     }
     Ok(())
+}
+
+fn cmd_web(
+    options: &mut Options,
+    bind: String,
+    port: u16,
+    open: bool,
+    continue_session: bool,
+    token: Option<String>,
+) -> Result<()> {
+    let ui = UI::new(options.verbose);
+    if onboarding::needs_setup(&options.home, options.provider.as_deref()) {
+        let mut config = Config::load(&options.home);
+        onboarding::interactive(&options.home, &mut config, &ui)?;
+    }
+    let hooks = crate::web::WebHooks::new();
+    options.tui_confirm = Some(hooks.confirm_handler());
+    let app = build_app(options, &ui)?;
+    let result = crate::web::run(
+        app,
+        ui.clone(),
+        hooks,
+        crate::web::WebConfig {
+            bind,
+            port,
+            open,
+            continue_session,
+            token,
+            reflect: !options.no_reflect,
+        },
+    );
+    options.tui_confirm = None;
+    result
 }
 
 fn cmd_dashboard(options: &Options, refresh: u64) -> Result<()> {

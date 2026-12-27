@@ -51,6 +51,9 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
   runtime, sessions, connectors, skills, goals, plans, triggers, tools, memories, and
   lessons. It is read-only, makes no model request, and falls back to a static frame when
   output is piped. (Renamed from `miniagi tui` in v4.4.0; the old name still works.)
+- **MiniAGI Web.** `miniagi web` serves the same agent as a local browser chat, with
+  streaming tool calls, session history, and in-page permission prompts. The UI is
+  embedded in the binary, so there is no Node runtime, asset build, or cloud service.
 - **Small and legible.** Around 30k lines of straightforward Rust across 33 top-level modules.
 - **Provider agnostic.** Nearly 50 providers and aliases: OpenAI, Anthropic, Gemini,
   ChatGPT/Codex, OpenRouter, xAI, Groq, Mistral, Together, Cerebras, Perplexity,
@@ -78,8 +81,20 @@ the precompiled binary to `~/.local/bin`:
 curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v5.3.0` or change the destination with
+Pin a version with `MINIAGI_VERSION=v5.5.0` or change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`.
+
+Or download the release binary directly from GitHub Releases (Linux x86_64):
+
+```bash
+curl -sSfL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
+chmod +x miniagi
+./miniagi --version  # 5.5.0
+```
+
+The direct-download URL pattern is
+`https://github.com/xdevlinuxuser/MiniAGI/releases/<tag>/download/miniagi-linux-x86_64`,
+or `.../latest/download/miniagi-linux-x86_64` for the latest release.
 
 ### Update
 
@@ -88,7 +103,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.3.0
+miniagi update --version v5.5.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -340,6 +355,8 @@ If stdin or stdout is not a terminal, the command prints one static frame instea
 entering raw mode.
 
 ### MiniAGI Web
+
+Restored in v5.5.0 after being removed in v5.4.0.
 
 `miniagi web` serves the same agent as a local browser chat. The server, page, styles, and
 client script are compiled into the binary, so there is no Node runtime, frontend build, or
@@ -690,6 +707,7 @@ src/
   utils.rs        atomic writes, JSONL, paths, truncation, tokenization
   ui.rs           terminal output and event rendering
   dashboard.rs    full-screen read-only dashboard (alternate screen, raw keys)
+  web.rs          MiniAGI Web server: token auth, SSE events, session API
   web_assets/     embedded browser UI (HTML, CSS, JS, favicon)
 tests/agent.rs    integration tests for the loop, tools, permissions, persistence
 ```
