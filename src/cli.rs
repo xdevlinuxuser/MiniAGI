@@ -229,6 +229,9 @@ enum Command {
         /// Print the report as JSON instead of human-readable text (CI-friendly).
         #[arg(long)]
         json: bool,
+        /// Run only the named self-check (e.g. tools, memory, plans).
+        #[arg(long, value_name = "NAME")]
+        check: Option<String>,
     },
     /// Chat with MiniAGI in your browser (MiniAGI Web).
     Web {
@@ -664,7 +667,7 @@ fn run_inner(cli: Cli) -> Result<()> {
         }) => cmd_watch(&options, interval, cycles, goals, steps),
         Some(Command::Triggers { action }) => cmd_triggers(&options, action),
         Some(Command::Demo) => cmd_demo(),
-        Some(Command::Eval { ping, json }) => cmd_eval(&options, ping, json),
+        Some(Command::Eval { ping, json, check }) => cmd_eval(&options, ping, json, check),
         Some(Command::Web {
             bind,
             port,
@@ -3180,7 +3183,7 @@ fn cmd_dream(options: &Options) -> Result<()> {
 }
 
 // --------------------------------------------------------------- evaluation
-fn cmd_eval(options: &Options, ping: bool, json: bool) -> Result<()> {
+fn cmd_eval(options: &Options, ping: bool, json: bool, check: Option<String>) -> Result<()> {
     let ui = UI::new(false);
     let app = match build_app(options, &ui) {
         Ok(app) => app,
@@ -3193,7 +3196,7 @@ fn cmd_eval(options: &Options, ping: bool, json: bool) -> Result<()> {
         }
         Err(error) => return Err(error),
     };
-    let report = evaluate::run(&app, ping);
+    let report = evaluate::run(&app, ping, check.as_deref());
     if json {
         println!(
             "{}",
@@ -3663,17 +3666,42 @@ mod tests {
     fn eval_json_flag_is_parsed() {
         let cli = Cli::try_parse_from(["miniagi", "eval", "--json"]).unwrap();
         match cli.command {
-            Some(Command::Eval { ping, json }) => {
+            Some(Command::Eval { ping, json, check }) => {
                 assert!(!ping);
                 assert!(json);
+                assert_eq!(check, None);
             }
             other => panic!("expected Eval, got {other:?}"),
         }
         let plain = Cli::try_parse_from(["miniagi", "eval"]).unwrap();
         match plain.command {
-            Some(Command::Eval { ping, json }) => {
+            Some(Command::Eval { ping, json, check }) => {
                 assert!(!ping);
                 assert!(!json);
+                assert_eq!(check, None);
+            }
+            other => panic!("expected Eval, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn eval_check_flag_is_parsed() {
+        let with_check = Cli::try_parse_from(["miniagi", "eval", "--check", "tools"]).unwrap();
+        match with_check.command {
+            Some(Command::Eval { ping, json, check }) => {
+                assert!(!ping);
+                assert!(!json);
+                assert_eq!(check.as_deref(), Some("tools"));
+            }
+            other => panic!("expected Eval, got {other:?}"),
+        }
+        let with_check_json =
+            Cli::try_parse_from(["miniagi", "eval", "--check", "plans", "--json"]).unwrap();
+        match with_check_json.command {
+            Some(Command::Eval { ping, json, check }) => {
+                assert!(!ping);
+                assert!(json);
+                assert_eq!(check.as_deref(), Some("plans"));
             }
             other => panic!("expected Eval, got {other:?}"),
         }

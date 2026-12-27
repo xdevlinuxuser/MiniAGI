@@ -92,7 +92,7 @@ command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/maste
 Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
 in your current shell before reloading the profile).
 
-Pin a version with `MINIAGI_VERSION=v5.6.0`, change the destination with
+Pin a version with `MINIAGI_VERSION=v5.7.0`, change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
 `MINIAGI_NO_PROFILE=1`.
 
@@ -101,7 +101,7 @@ Or download the release binary directly from GitHub Releases (Linux x86_64):
 ```bash
 command curl -fsSL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
 chmod +x miniagi
-./miniagi --version  # 5.6.0
+./miniagi --version  # 5.7.0
 ```
 
 The direct-download URL pattern is
@@ -115,7 +115,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.6.0
+miniagi update --version v5.7.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -321,6 +321,7 @@ miniagi dream                   # consolidate memory into insights and skills
 miniagi eval                    # honest self-checks in throwaway stores
 miniagi eval --ping             # also test the model provider
 miniagi eval --json             # machine-readable report for CI (ok/passed/failed/ts/checks)
+miniagi eval --check tools      # run only one named self-check (e.g. tools, memory, plans)
 miniagi autopilot --goal "Set up CI" --cycles 3
 ```
 
@@ -610,7 +611,10 @@ a check fails, so it is safe to use in CI. It runs offline without a configured 
 
 `miniagi eval --json` prints a flat JSON report (`ok`, `passed`, `failed`, `ts`, `checks`)
 to stdout and exits non-zero when any check fails. Use it in CI or automation where a
-machine-readable, stable summary beats the human-readable list.
+machine-readable, stable summary beats the human-readable list. Add
+`miniagi eval --check <name>` to run just one named check (such as `tools` or `memory`)
+instead of the full suite, which is faster and more targeted for debugging and CI.
+An unknown check name fails the run with a clear error.
 
 ## Permissions and safety
 
