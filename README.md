@@ -92,7 +92,7 @@ command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/maste
 Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
 in your current shell before reloading the profile).
 
-Pin a version with `MINIAGI_VERSION=v5.9.0`, change the destination with
+Pin a version with `MINIAGI_VERSION=v5.9.1`, change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
 `MINIAGI_NO_PROFILE=1`.
 
@@ -101,7 +101,7 @@ Or download the release binary directly from GitHub Releases (Linux x86_64):
 ```bash
 command curl -fsSL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
 chmod +x miniagi
-./miniagi --version  # 5.9.0
+./miniagi --version  # 5.9.1
 ```
 
 The direct-download URL pattern is
@@ -115,7 +115,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.9.0
+miniagi update --version v5.9.1
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -294,6 +294,10 @@ miniagi memory search rust
 miniagi memory add "Prefers small diffs" --tags user,style --importance 5
 miniagi lessons list             # lessons recorded from real sessions
 miniagi lessons search cargo
+miniagi memory list --json             # machine-readable memory listing (scripts/CI)
+miniagi memory search rust --json      # machine-readable search results with scores
+miniagi lessons list --json            # machine-readable lesson listing
+miniagi lessons search cargo --json    # machine-readable lesson search
 miniagi lessons show <id>
 miniagi skills list              # installed skills (offline)
 miniagi skills list --online     # official + thirdparty catalog
@@ -619,6 +623,11 @@ instead of the full suite, which is faster and more targeted for debugging and C
 them, so CI can discover valid `--check` arguments; add `--list --ping` to also include
 the provider check.
 An unknown check name fails the run with a clear error.
+
+`miniagi memory list --json`, `miniagi memory search <query> --json`,
+`miniagi lessons list --json`, and `miniagi lessons search <query> --json` print a JSON
+array (memory search returns `{score, memory}` objects) instead of text; `[]` when empty
+and JSON is the only stdout output. Default text output and exit codes are unchanged.
 
 ## Permissions and safety
 

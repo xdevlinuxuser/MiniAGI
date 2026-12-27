@@ -1,6 +1,6 @@
 [package]
 name = "miniagi"
-version = "5.9.0"
+version = "5.9.1"
 edition = "2021"
 rust-version = "1.75"
 authors = ["XDev (formerly known as Nivein Amarakoon)"]

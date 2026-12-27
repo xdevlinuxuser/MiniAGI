@@ -329,12 +329,18 @@ enum MemoryAction {
     List {
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
     },
     Search {
         #[arg(required = true, num_args = 1..)]
         query: Vec<String>,
         #[arg(long, default_value_t = 8)]
         limit: usize,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
     },
     Add {
         #[arg(required = true, num_args = 1..)]
@@ -355,6 +361,9 @@ enum LessonsAction {
     List {
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
     },
     /// Search lessons by relevance.
     Search {
@@ -362,6 +371,9 @@ enum LessonsAction {
         query: Vec<String>,
         #[arg(long, default_value_t = 8)]
         limit: usize,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
     },
     /// Show one lesson in full.
     Show { id: String },
@@ -2453,23 +2465,35 @@ fn cmd_memory(options: &Options, action: MemoryAction) -> Result<()> {
     ensure_home(&options.home, false)?;
     let memory = MemoryStore::new(&options.home);
     match action {
-        MemoryAction::List { limit } => {
+        MemoryAction::List { limit, json } => {
             let entries = memory.all(Some(limit));
-            if entries.is_empty() {
-                println!("No memories yet.");
-            }
-            for entry in entries {
-                println!("{}", MemoryStore::render_line(&entry));
+            if json {
+                println!("{}", serde_json::to_string_pretty(&entries).unwrap());
+            } else {
+                if entries.is_empty() {
+                    println!("No memories yet.");
+                }
+                for entry in entries {
+                    println!("{}", MemoryStore::render_line(&entry));
+                }
             }
         }
-        MemoryAction::Search { query, limit } => {
+        MemoryAction::Search { query, limit, json } => {
             let query = query.join(" ");
             let results = memory.recall(&query, limit);
-            if results.is_empty() {
-                println!("No matching memories.");
-            }
-            for (entry, score) in results {
-                println!("{:.1}  {}", score, MemoryStore::render_line(&entry));
+            if json {
+                let arr: Vec<_> = results
+                    .into_iter()
+                    .map(|(entry, score)| serde_json::json!({"score": score, "memory": entry}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&arr).unwrap());
+            } else {
+                if results.is_empty() {
+                    println!("No matching memories.");
+                }
+                for (entry, score) in results {
+                    println!("{:.1}  {}", score, MemoryStore::render_line(&entry));
+                }
             }
         }
         MemoryAction::Add {
@@ -2508,8 +2532,13 @@ fn cmd_lessons(options: &Options, action: LessonsAction) -> Result<()> {
         .ensure()
         .context("could not create LESSONS directory")?;
     match action {
-        LessonsAction::List { limit } => {
+        LessonsAction::List { limit, json } => {
             let list = lessons.list();
+            if json {
+                let arr: Vec<_> = list.into_iter().take(limit).collect();
+                println!("{}", serde_json::to_string_pretty(&arr).unwrap());
+                return Ok(());
+            }
             if list.is_empty() {
                 println!(
                     "No lessons yet. They are recorded automatically after sessions \
@@ -2529,9 +2558,13 @@ with real evidence."
                 );
             }
         }
-        LessonsAction::Search { query, limit } => {
+        LessonsAction::Search { query, limit, json } => {
             let query = query.join(" ");
             let results = lessons.search(&query, limit);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&results).unwrap());
+                return Ok(());
+            }
             if results.is_empty() {
                 println!("No matching lessons.");
             }
@@ -3663,7 +3696,7 @@ fn write_stdin() -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval_json_value, setting_value, Cli, Command};
+    use super::{eval_json_value, setting_value, Cli, Command, LessonsAction, MemoryAction};
     use crate::evaluate::{Check, EvalReport};
     use clap::Parser;
 
@@ -3824,5 +3857,83 @@ mod tests {
         assert_eq!(value["failed"], 1);
         assert_eq!(value["ts"], "2026-12-27T00:00:00Z");
         assert_eq!(value["checks"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn memory_list_json_flag_is_parsed() {
+        let cli = Cli::try_parse_from(["miniagi", "memory", "list", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Memory {
+                action: MemoryAction::List { limit, json },
+            }) => {
+                assert_eq!(limit, 20);
+                assert!(json);
+            }
+            other => panic!("expected Memory::List, got {other:?}"),
+        }
+        let plain = Cli::try_parse_from(["miniagi", "memory", "list"]).unwrap();
+        match plain.command {
+            Some(Command::Memory {
+                action: MemoryAction::List { limit, json },
+            }) => {
+                assert_eq!(limit, 20);
+                assert!(!json);
+            }
+            other => panic!("expected Memory::List, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn memory_search_json_flag_is_parsed() {
+        let cli = Cli::try_parse_from(["miniagi", "memory", "search", "rust", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Memory {
+                action: MemoryAction::Search { query, limit, json },
+            }) => {
+                assert_eq!(query, vec!["rust".to_string()]);
+                assert_eq!(limit, 8);
+                assert!(json);
+            }
+            other => panic!("expected Memory::Search, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lessons_list_json_flag_is_parsed() {
+        let cli = Cli::try_parse_from(["miniagi", "lessons", "list", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Lessons {
+                action: LessonsAction::List { limit, json },
+            }) => {
+                assert_eq!(limit, 20);
+                assert!(json);
+            }
+            other => panic!("expected Lessons::List, got {other:?}"),
+        }
+        let plain = Cli::try_parse_from(["miniagi", "lessons", "list"]).unwrap();
+        match plain.command {
+            Some(Command::Lessons {
+                action: LessonsAction::List { limit, json },
+            }) => {
+                assert_eq!(limit, 20);
+                assert!(!json);
+            }
+            other => panic!("expected Lessons::List, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lessons_search_json_flag_is_parsed() {
+        let cli = Cli::try_parse_from(["miniagi", "lessons", "search", "cargo", "--json"]).unwrap();
+        match cli.command {
+            Some(Command::Lessons {
+                action: LessonsAction::Search { query, limit, json },
+            }) => {
+                assert_eq!(query, vec!["cargo".to_string()]);
+                assert_eq!(limit, 8);
+                assert!(json);
+            }
+            other => panic!("expected Lessons::Search, got {other:?}"),
+        }
     }
 }
