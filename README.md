@@ -92,7 +92,7 @@ command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/maste
 Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
 in your current shell before reloading the profile).
 
-Pin a version with `MINIAGI_VERSION=v5.8.0`, change the destination with
+Pin a version with `MINIAGI_VERSION=v5.9.0`, change the destination with
 `MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
 `MINIAGI_NO_PROFILE=1`.
 
@@ -101,7 +101,7 @@ Or download the release binary directly from GitHub Releases (Linux x86_64):
 ```bash
 command curl -fsSL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
 chmod +x miniagi
-./miniagi --version  # 5.7.0
+./miniagi --version  # 5.9.0
 ```
 
 The direct-download URL pattern is
@@ -115,7 +115,7 @@ Installed with the script above? Update in place:
 ```bash
 miniagi update --check   # report whether a newer release exists
 miniagi update           # download, verify, and replace this binary
-miniagi update --version v5.8.0
+miniagi update --version v5.9.0
 ```
 
 The updater reads the latest GitHub release, selects the asset for your OS and
@@ -322,6 +322,7 @@ miniagi eval                    # honest self-checks in throwaway stores
 miniagi eval --ping             # also test the model provider
 miniagi eval --json             # machine-readable report for CI (ok/passed/failed/ts/checks)
 miniagi eval --check tools      # run only one named self-check (e.g. tools, memory, plans)
+miniagi eval --list             # list all available self-check names (one per line) without running them
 miniagi autopilot --goal "Set up CI" --cycles 3
 ```
 
@@ -614,6 +615,9 @@ to stdout and exits non-zero when any check fails. Use it in CI or automation wh
 machine-readable, stable summary beats the human-readable list. Add
 `miniagi eval --check <name>` to run just one named check (such as `tools` or `memory`)
 instead of the full suite, which is faster and more targeted for debugging and CI.
+`miniagi eval --list` prints every available check name (one per line) without running
+them, so CI can discover valid `--check` arguments; add `--list --ping` to also include
+the provider check.
 An unknown check name fails the run with a clear error.
 
 ## Permissions and safety

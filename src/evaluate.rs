@@ -90,6 +90,29 @@ pub fn run(app: &App, ping: bool, check_filter: &[&str]) -> EvalReport {
     report
 }
 
+/// Return the canonical self-check names in run order (12 base + `ping` when
+/// `ping` is true). Matches the names produced by `run()`.
+pub fn check_names(ping: bool) -> Vec<&'static str> {
+    let mut names = vec![
+        "tools",
+        "world-model",
+        "memory",
+        "plans",
+        "skills",
+        "lessons",
+        "triggers",
+        "provider",
+        "permissions",
+        "memory-state",
+        "skill-health",
+        "plan-integrity",
+    ];
+    if ping {
+        names.push("ping");
+    }
+    names
+}
+
 /// Keep only the named check, or every check when `filter` is `None`.
 /// A name that matches nothing yields one failing check so the caller exits non-zero.
 pub fn apply_check_filter(checks: Vec<Check>, filters: &[&str]) -> Vec<Check> {
@@ -584,7 +607,7 @@ fn check_ping(app: &App) -> Check {
         .map(|response| truncate(response.text.trim(), 80))
         .map(|text| format!("model replied: {text}"));
     Check {
-        name: "provider-ping".to_string(),
+        name: "ping".to_string(),
         ok: result.is_ok(),
         detail: result.unwrap_or_else(|error| format!("request failed: {error:#}")),
     }
@@ -681,5 +704,32 @@ mod tests {
         assert_eq!(filtered[0].name, "nosuch");
         assert!(!filtered[0].ok);
         assert!(filtered[0].detail.contains("no check named"));
+    }
+
+    #[test]
+    fn check_names_returns_canonical_names() {
+        let base = check_names(false);
+        assert_eq!(base.len(), 12);
+        assert_eq!(
+            base,
+            vec![
+                "tools",
+                "world-model",
+                "memory",
+                "plans",
+                "skills",
+                "lessons",
+                "triggers",
+                "provider",
+                "permissions",
+                "memory-state",
+                "skill-health",
+                "plan-integrity",
+            ]
+        );
+        let with_ping = check_names(true);
+        assert_eq!(with_ping.len(), 13);
+        assert!(with_ping.contains(&"ping"));
+        assert_eq!(*with_ping.last().unwrap(), "ping");
     }
 }
