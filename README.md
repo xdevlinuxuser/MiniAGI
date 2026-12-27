@@ -74,20 +74,31 @@ Done. This is an Ubuntu 24.04 host with 16 cores and 32 GB RAM. ripgrep was alre
 ### Quick Install (One-line)
 
 You can install MiniAGI directly with `curl`. The installer resolves the newest
-GitHub release, verifies its SHA-256 checksum when one is published, and installs
-the precompiled binary to `~/.local/bin`:
+GitHub release, verifies its SHA-256 checksum when one is published, validates
+that the downloaded binary actually runs, and installs it to `~/.local/bin`.
+If `~/.local/bin` is not in your `PATH`, the installer adds it to your shell
+config (`~/.bashrc`, `~/.zshrc`, or `~/.profile`) and prints the exact command
+to verify the install right away:
 
 ```bash
-curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
+command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 ```
 
-Pin a version with `MINIAGI_VERSION=v5.5.0` or change the destination with
-`MINIAGI_INSTALL_DIR="$HOME/bin"`.
+`command` bypasses shell aliases/functions (for example `alias curl=xh`, where
+`-sSf` would be parsed as `xh --style Sf`). Use plain `curl -fsSL ...` if your
+`curl` is the real curl.
+
+Afterwards, verify with `miniagi --version` (or `~/.local/bin/miniagi --version`
+in your current shell before reloading the profile).
+
+Pin a version with `MINIAGI_VERSION=v5.5.0`, change the destination with
+`MINIAGI_INSTALL_DIR="$HOME/bin"`, or skip shell config edits with
+`MINIAGI_NO_PROFILE=1`.
 
 Or download the release binary directly from GitHub Releases (Linux x86_64):
 
 ```bash
-curl -sSfL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
+command curl -fsSL https://github.com/xdevlinuxuser/MiniAGI/releases/latest/download/miniagi-linux-x86_64 -o miniagi
 chmod +x miniagi
 ./miniagi --version  # 5.5.0
 ```

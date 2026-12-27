@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # MiniAGI Installer (precompiled release binary)
 # Usage:
-#   curl -sSf https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
+#   command curl -fsSL https://raw.githubusercontent.com/xdevlinuxuser/MiniAGI/master/install.sh | bash
 #   MINIAGI_VERSION=v5.3.0 bash install.sh
 #   MINIAGI_INSTALL_DIR="$HOME/bin" bash install.sh
+#
+# Optional:
+#   MINIAGI_NO_PROFILE=1 bash install.sh   # do not touch shell rc files
 
 set -euo pipefail
 
@@ -41,7 +44,7 @@ fi
 
 fetch_stdout() {
     if [ "$FETCH" = "curl" ]; then
-        curl -sSfL --retry 3 --connect-timeout 15 "$1"
+        command curl -sSfL --retry 3 --connect-timeout 15 "$1"
     else
         wget -qO- --tries=3 --timeout=15 "$1"
     fi
@@ -49,7 +52,7 @@ fetch_stdout() {
 
 fetch_file() {
     if [ "$FETCH" = "curl" ]; then
-        curl -sSfL --retry 3 --connect-timeout 15 "$1" -o "$2"
+        command curl -sSfL --retry 3 --connect-timeout 15 "$1" -o "$2"
     else
         wget -qO "$2" --tries=3 --timeout=15 "$1"
     fi
@@ -107,7 +110,7 @@ download_asset() {
             URL="https://github.com/${REPO}/releases/latest/download/${name}"
         fi
         say "$(dim "trying:") ${URL}"
-        if fetch_file "$URL" "$TMP_BIN" 2>/dev/null && [ -s "$TMP_BIN" ]; then
+        if fetch_file "$URL" "$TMP_BIN" 2>/dev/null && [ -s "$TMP_BIN" ] && validate_binary "$TMP_BIN"; then
             ASSET_NAME="$name"
             ok "downloaded ${name}${TAG:+ (${TAG})}"
             return 0
@@ -115,6 +118,27 @@ download_asset() {
     done < <(asset_candidates)
     rm -f "$TMP_BIN"
     return 1
+}
+
+# Never install an HTML error page or a binary for the wrong platform.
+validate_binary() {
+    local file="$1"
+    local magic
+    magic="$(od -An -tx1 -N4 "$file" | tr -d ' \n')"
+    case "$PLATFORM" in
+        Linux)
+            [ "$magic" = "7f454c46" ] || return 1
+            ;;
+        Darwin)
+            case "$magic" in
+                cffaedfe|feedfacf|feedcffa|cafebabe) ;;
+                *) return 1 ;;
+            esac
+            ;;
+    esac
+    chmod +x "$file"
+    INSTALLED_VERSION="$("$file" --version 2>/dev/null || true)"
+    [ -n "$INSTALLED_VERSION" ]
 }
 
 verify_checksum() {
@@ -151,6 +175,37 @@ verify_checksum() {
     ok "checksum verified."
 }
 
+# A piped `bash` cannot change the parent shell's PATH, so persist the install
+# directory in the user's shell rc (unless opted out) and show the exact command
+# that works immediately in the current session.
+ensure_path() {
+    if printf '%s' ":$PATH:" | grep -q ":${INSTALL_DIR}:"; then
+        return 0
+    fi
+    if [ "${MINIAGI_NO_PROFILE:-0}" = "1" ]; then
+        return 0
+    fi
+    local rc line
+    case "${SHELL:-}" in
+        *zsh) rc="$HOME/.zshrc" ;;
+        *)    rc="$HOME/.bashrc" ;;
+    esac
+    if [ ! -f "$rc" ] && [ ! -f "$HOME/.profile" ]; then
+        touch "$rc" 2>/dev/null || true
+    elif [ ! -f "$rc" ]; then
+        rc="$HOME/.profile"
+    fi
+    line="export PATH=\"${INSTALL_DIR}:\$PATH\""
+    if [ -f "$rc" ] && grep -Fq "$line" "$rc"; then
+        return 0
+    fi
+    if printf '\n# Added by MiniAGI installer\n%s\n' "$line" >> "$rc" 2>/dev/null; then
+        ok "added ${INSTALL_DIR} to PATH in ${rc} (run: source ${rc})"
+    else
+        warn "could not update ${rc}; add ${INSTALL_DIR} to your PATH manually."
+    fi
+}
+
 # ── main ─────────────────────────────────────────────────────────────────
 start_timer
 
@@ -171,36 +226,40 @@ else
 fi
 
 step "Downloading binary"
-download_asset || fail "no precompiled MiniAGI binary found for ${PLATFORM}/${CPU}. Build from source with cargo instead."
+download_asset || fail "no working precompiled MiniAGI binary found for ${PLATFORM}/${CPU}. Build from source with cargo instead."
 ok "binary ready ($(elapsed)s)"
 
 step "Verifying checksum"
 verify_checksum
 
-chmod +x "$TMP_BIN"
+step "Validating binary"
+ok "${INSTALLED_VERSION} ($(elapsed)s)"
 
 step "Installing binary"
 mkdir -p "$INSTALL_DIR"
-mv "$TMP_BIN" "${INSTALL_DIR}/miniagi"
+TMP_INSTALL="${INSTALL_DIR}/.miniagi.tmp.$$"
+trap 'rm -f "${TMP_INSTALL:-}"' EXIT
+cp "$TMP_BIN" "$TMP_INSTALL"
+chmod 755 "$TMP_INSTALL"
+mv -f "$TMP_INSTALL" "${INSTALL_DIR}/miniagi"
+rm -f "$TMP_BIN"
 trap - EXIT
 ok "installed to ${INSTALL_DIR}/miniagi ($(elapsed)s)"
 
-if [ -x "${INSTALL_DIR}/miniagi" ]; then
-    VERSION="$("${INSTALL_DIR}/miniagi" --version 2>/dev/null || echo 'unknown')"
-    ok "version: ${VERSION}"
+BIN_CMD="miniagi"
+if command -v miniagi >/dev/null 2>&1 && [ "$(command -v miniagi)" = "${INSTALL_DIR}/miniagi" ]; then
+    :
+else
+    BIN_CMD="${INSTALL_DIR}/miniagi"
+    ensure_path
 fi
 
-if ! printf '%s' ":$PATH:" | grep -q ":${INSTALL_DIR}:"; then
-    warn "${INSTALL_DIR} is not in your \$PATH."
-    say "   Add this to ~/.bashrc or ~/.zshrc:"
-    say "       $(bold "export PATH=\"\$PATH:${INSTALL_DIR}\"")"
-fi
-
-TOTAL="$(elapsed)"
 step "Done"
-ok "MiniAGI installed successfully in ${TOTAL}s"
+ok "MiniAGI installed successfully in $(elapsed)s"
 say ""
+say "Verify right now:"
+say "    $(bold "${BIN_CMD} --version")"
 say "Get started:"
-say "    $(bold "miniagi init")"
-say "    $(bold "miniagi setup")"
-say "    $(bold "miniagi chat")"
+say "    $(bold "${BIN_CMD} init")"
+say "    $(bold "${BIN_CMD} setup")"
+say "    $(bold "${BIN_CMD} chat")"
